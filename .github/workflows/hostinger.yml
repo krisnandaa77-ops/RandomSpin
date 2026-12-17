@@ -20,7 +20,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # npm ci trips over optional Linux packages that a lockfile written on Windows leaves out
+      - run: npm install --no-audit --no-fund
       - run: npm run build:online
       - uses: actions/checkout@v5
         with:
