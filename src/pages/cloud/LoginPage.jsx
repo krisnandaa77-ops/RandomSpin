@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, messageFor } from '../../cloud/api';
-import { Field } from '../../components/controls';
+import { Field, PasswordInput } from '../../components/controls';
 import Standalone from './Standalone';
 
 // Signing in for the team. Opened with ?kunci=... on a new installation, it makes the first account.
@@ -50,7 +50,7 @@ const LoginPage = ({ fresh, notice }) => {
           {(props) => <input {...props} type="email" autoComplete="username" autoFocus={!key} value={form.email} onChange={set('email')} />}
         </Field>
         <Field label="Kata sandi" hint={key ? 'Minimal 8 karakter. Jangan pakai kata sandi yang sama dengan akun lain.' : ''}>
-          {(props) => <input {...props} type="password" autoComplete={key ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />}
+          {(props) => <PasswordInput {...props} autoComplete={key ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />}
         </Field>
         <button type="submit" className="btn btn-primary btn-lg" disabled={!ready || busy}>{busy ? 'Memeriksa' : key ? 'Buat akun' : 'Masuk'}</button>
       </div>

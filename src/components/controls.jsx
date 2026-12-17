@@ -1,4 +1,5 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 
 // Label above, optional hint or error below. `children` receives the props that link them.
 export const Field = ({ label, hint, error, className = '', children }) => {
@@ -9,6 +10,21 @@ export const Field = ({ label, hint, error, className = '', children }) => {
       <label htmlFor={id}>{label}</label>
       {children({ id, 'aria-describedby': note ? `${id}-note` : undefined, 'aria-invalid': error ? true : undefined })}
       {note && <small id={`${id}-note`} className="field-note">{note}</small>}
+    </div>
+  );
+};
+
+// A password that can be read back before it is sent.
+export const PasswordInput = (props) => {
+  const [visible, setVisible] = useState(false);
+  const Icon = visible ? EyeOff : Eye;
+  return (
+    <div className="password">
+      <input {...props} type={visible ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      {/* Keeps the cursor, and the keyboard on a phone, in the field */}
+      <button type="button" aria-label={visible ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'} onMouseDown={(e) => e.preventDefault()} onClick={() => setVisible(!visible)}>
+        <Icon size={20} aria-hidden="true" />
+      </button>
     </div>
   );
 };

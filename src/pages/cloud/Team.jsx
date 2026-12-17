@@ -4,7 +4,7 @@ import { ArrowLeft, KeyRound, Trash2, UserPlus } from 'lucide-react';
 import { api, messageFor } from '../../cloud/api';
 import { useSession } from '../../cloud/session';
 import { useToast } from '../../components/Toast';
-import { Field } from '../../components/controls';
+import { Field, PasswordInput } from '../../components/controls';
 import Modal from '../../components/Modal';
 
 const AccountDialog = ({ title, text, fields, action, onSubmit, onClose }) => {
@@ -25,13 +25,16 @@ const AccountDialog = ({ title, text, fields, action, onSubmit, onClose }) => {
     <Modal title={title} onClose={onClose}>
       <form onSubmit={submit}>
         {text && <p className="muted">{text}</p>}
-        {fields.map(({ name, ...field }, i) => (
-          <Field key={name} label={field.label} hint={field.hint}>
-            {(props) => (
-              <input {...props} type={field.type} autoComplete={field.autoComplete || 'off'} autoFocus={i === 0} maxLength={190} value={form[name] || ''} onChange={(e) => { setForm((prev) => ({ ...prev, [name]: e.target.value })); setError(''); }} />
-            )}
-          </Field>
-        ))}
+        {fields.map(({ name, ...field }, i) => {
+          const Input = field.type === 'password' ? PasswordInput : 'input';
+          return (
+            <Field key={name} label={field.label} hint={field.hint}>
+              {(props) => (
+                <Input {...props} type={field.type} autoComplete={field.autoComplete || 'off'} autoFocus={i === 0} maxLength={190} value={form[name] || ''} onChange={(e) => { setForm((prev) => ({ ...prev, [name]: e.target.value })); setError(''); }} />
+              )}
+            </Field>
+          );
+        })}
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>Batal</button>
