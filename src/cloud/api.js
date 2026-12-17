@@ -23,6 +23,7 @@ const MESSAGES = {
   'email-taken': 'Email ini sudah punya akun.',
   'slug-taken': 'Link ini sudah dipakai. Coba nama lain.',
   'bad-slug': 'Pakai 3 sampai 40 huruf kecil, angka, atau tanda hubung.',
+  installed: 'Akun pertama sudah dibuat. Buka spinthewinner.site/admin, lalu masuk dengan akun itu.',
   'bad-key': 'Kunci pemasangan tidak cocok.',
   gone: 'Data ini sudah tidak ada.',
   offline: 'Tidak ada koneksi internet. Coba lagi sebentar lagi.',

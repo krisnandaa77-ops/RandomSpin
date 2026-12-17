@@ -8,6 +8,7 @@ import Standalone from './Standalone';
 const LoginPage = ({ fresh, notice }) => {
   const [params] = useSearchParams();
   const key = fresh ? params.get('kunci') : null;
+  const keyUsed = !fresh && params.has('kunci');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +34,9 @@ const LoginPage = ({ fresh, notice }) => {
   return (
     <Standalone
       title={key ? 'Buat akun pertama' : 'Masuk'}
-      text={notice || (key ? 'Akun ini mengelola semua acara dan akun tim lainnya.' : 'Untuk tim Cellular World. Operator masuk lewat link acara dari panitia.')}
+      text={notice || (key ? 'Akun ini mengelola semua acara dan akun tim lainnya.' : keyUsed
+        ? 'Akun pertama sudah dibuat, jadi link ini tidak berlaku lagi. Masuk dengan akun itu. Email lain didaftarkan dulu di menu Akun tim.'
+        : 'Untuk tim Cellular World. Belum punya akun? Minta admin menambahkannya di menu Akun tim. Operator masuk lewat link acara.')}
       error={error}
       onSubmit={submit}
     >
