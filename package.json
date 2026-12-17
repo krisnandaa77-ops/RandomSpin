@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:online": "vite build --mode online --outDir dist-online",
+    "deploy:online": "npm run build:online && node scripts/deploy-online.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },
