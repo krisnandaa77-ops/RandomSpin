@@ -18,16 +18,22 @@ export const getEventStatus = ({ participants, prizes, winners, settings }) => {
     available = present.filter((p) => !won.has(p.id)).length;
   }
 
+  const hasPeople = participants.length > 0;
+  const hasPrizes = prizes.length > 0;
+  const enoughPeople = available >= needed;
   return {
     rounds,
+    nextRound: rounds.find((r) => !r.done),
     slots,
     drawn,
     present: present.length,
     needed,
     available,
-    hasPeople: participants.length > 0,
-    hasPrizes: prizes.length > 0,
-    enoughPeople: available >= needed,
+    hasPeople,
+    hasPrizes,
+    enoughPeople,
+    peopleDone: hasPeople && (enoughPeople || !hasPrizes),
+    ready: hasPeople && hasPrizes && enoughPeople,
     finished: slots > 0 && drawn === slots,
   };
 };

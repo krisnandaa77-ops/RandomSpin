@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Copy, Trash2 } from 'lucide-react';
+import DrawMeter from '../../components/DrawMeter';
+import { getEventStatus } from '../../utils/eventStatus';
 import { useStore, eventData } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import Modal from '../../components/Modal';
@@ -29,6 +31,40 @@ const NameDialog = ({ title, initial, action, onSubmit, onClose }) => {
 };
 
 const today = () => new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// One saved event: its spin screen as it looks now, and how far it is.
+const EventCard = ({ event, opened, onOpen, onCopy, onRemove }) => {
+  const data = useMemo(() => ({
+    participants: eventData(event.id, 'participants'),
+    prizes: eventData(event.id, 'prizes'),
+    winners: eventData(event.id, 'winners'),
+    settings: eventData(event.id, 'settings'),
+  }), [event.id]);
+  const status = useMemo(() => getEventStatus(data), [data]);
+  const template = getTemplate(event.template);
+
+  return (
+    <li className={`event-row ${opened ? 'is-open' : ''}`}>
+      <SampleStage {...data} eligibleCount={status.available} count={template.sampleCount} screen={SCREEN} maxHeight={240} />
+      <div className="event-body">
+        <button type="button" className="event-open" onClick={onOpen}>{event.name}</button>
+        <p className="event-meta">
+          <span>{template.name}</span>
+          {opened && <span className="tag">Sedang dibuka</span>}
+        </p>
+        <div className="event-progress">
+          <span>{data.participants.length} peserta, {data.prizes.length} hadiah</span>
+          {status.slots > 0 && <span>{status.finished ? 'Selesai' : `${status.drawn}/${status.slots} diundi`}</span>}
+        </div>
+        <DrawMeter rounds={status.rounds} drawn={status.drawn} slots={status.slots} />
+        <div className="event-actions">
+          <button type="button" className="btn btn-quiet" onClick={onCopy}><Copy size={16} /> Salin</button>
+          <button type="button" className="btn btn-icon" onClick={onRemove} aria-label={`Hapus ${event.name}`} title="Hapus acara"><Trash2 size={18} /></button>
+        </div>
+      </div>
+    </li>
+  );
+};
 
 const Events = () => {
   const { events, currentEvent, selectEvent, createEvent, duplicateEvent, deleteEvent } = useStore();
@@ -76,28 +112,16 @@ const Events = () => {
             <p>Peserta, hadiah, dan pemenang tiap acara tersimpan terpisah.</p>
           </header>
           <ul className="event-list">
-            {[...events].reverse().map((event) => {
-              const people = eventData(event.id, 'participants').length;
-              const prizes = eventData(event.id, 'prizes').length;
-              const won = eventData(event.id, 'winners').length;
-              return (
-                <li key={event.id} className="event-row">
-                  <button type="button" className="event-open" onClick={() => open(event.id)}>
-                    <span className="event-title">
-                      <strong>{event.name}</strong>
-                      {event.id === currentEvent?.id && <span className="tag">Sedang dibuka</span>}
-                    </span>
-                    <span className="event-meta">
-                      {getTemplate(event.template).name} · {people} peserta · {prizes} hadiah · {won} pemenang
-                    </span>
-                  </button>
-                  <div className="row-actions">
-                    <button type="button" className="btn" onClick={() => setDialog({ copyOf: event })}><Copy size={16} /> Salin</button>
-                    <button type="button" className="btn btn-icon" onClick={() => remove(event)} aria-label={`Hapus ${event.name}`} title="Hapus acara"><Trash2 size={18} /></button>
-                  </div>
-                </li>
-              );
-            })}
+            {[...events].reverse().map((event) => (
+              <EventCard
+                key={event.id}
+                event={event}
+                opened={event.id === currentEvent?.id}
+                onOpen={() => open(event.id)}
+                onCopy={() => setDialog({ copyOf: event })}
+                onRemove={() => remove(event)}
+              />
+            ))}
           </ul>
         </section>
       )}
@@ -107,14 +131,14 @@ const Events = () => {
           {events.length > 0 ? <h2>Buat acara baru</h2> : <h1>Pilih jenis undian</h1>}
           <p>Pilih tampilan yang paling mendekati. Semua pengaturannya masih bisa diubah nanti.</p>
         </header>
-        <div className="template-grid">
+        <div className={`template-grid ${events.length > 0 ? 'is-compact' : ''}`}>
           {TEMPLATES.map((template) => (
             <div key={template.id} className="template">
               <SampleStage settings={template.settings} count={template.sampleCount} screen={SCREEN} />
               <div className="template-text">
                 <h3>{template.name}</h3>
                 <p>{template.description}</p>
-                <p className="template-data">Data peserta: {template.data}</p>
+                <p className="template-data">Data: {template.data}</p>
                 <button type="button" className="btn template-go" onClick={() => setDialog({ template })} aria-label={`Pakai template ${template.name}`}>
                   Pakai template ini <ArrowRight size={16} />
                 </button>

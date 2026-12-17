@@ -25,7 +25,9 @@ Template hanya menentukan pengaturan awal. Semuanya masih bisa diubah.
 
 Peserta, hadiah, pemenang, dan tampilan setiap acara tersimpan terpisah. Tombol **Salin** membuat acara baru dengan hadiah dan pengaturan yang sama, tetapi daftar peserta dan pemenangnya kosong.
 
-Halaman **Ringkasan** menunjukkan langkah yang sudah dan belum selesai.
+Menu di samping kiri mengikuti urutan kerja: **1 Peserta**, **2 Hadiah**, **3 Pengaturan**, lalu **Pemenang**. Langkah yang sudah beres bertanda centang.
+
+Halaman **Ringkasan** menampilkan layar undian seperti yang akan dilihat penonton, jumlah pemenang yang sudah diundi, dan satu tombol untuk langkah berikutnya.
 
 ## 2. Isi peserta
 
@@ -34,7 +36,7 @@ Ada dua cara:
 - **Tempel daftar nama**, satu orang per baris, langsung dari WhatsApp atau Excel. Nomor urut seperti `1.` di depan nama dibuang otomatis. Untuk acara dengan BIB, tulis nomornya di depan: `1001 Budi Santoso`.
 - **Ambil dari file Excel atau CSV.** Kolom nama dan BIB ditebak otomatis, lalu Anda cek sebelum menambahkan. File dengan beberapa sheet juga bisa.
 
-Data yang sama dilewati. Matikan tanda hadir untuk orang yang tidak datang, supaya tidak ikut diundi.
+Data yang sama dilewati. Matikan tanda hadir untuk orang yang tidak datang, supaya tidak ikut diundi. Tombol **Semua**, **Hadir**, dan **Absen** di atas daftar menyaring siapa yang tampil.
 
 ## 3. Isi hadiah
 
@@ -65,7 +67,7 @@ Coba jumlah pemenang yang sebenarnya di contoh, lalu klik **Simpan**.
 
 ## 6. Ambil daftar pemenang
 
-Pemenang tercatat otomatis di menu **Pemenang**. Unduh sebagai CSV untuk Excel, atau cetak untuk ditandatangani. Lakukan ini setelah acara, karena data hanya ada di browser tersebut.
+Pemenang tercatat otomatis di menu **Pemenang**, dan bisa dicari per nama atau per hadiah. Unduh sebagai CSV untuk Excel, atau cetak untuk ditandatangani. Lakukan ini setelah acara, karena data hanya ada di browser tersebut.
 
 ---
 

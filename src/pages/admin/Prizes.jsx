@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Gift, ImagePlus, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Gift, ImagePlus, Info, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import { Field } from '../../components/controls';
 import Modal from '../../components/Modal';
 import EmptyState from '../../components/EmptyState';
+import NextStep from '../../components/NextStep';
 import StoredImage from '../../components/StoredImage';
 import { saveMedia } from '../../utils/mediaStore';
 import { quotaOf } from '../../utils/rounds';
@@ -97,7 +98,7 @@ const PrizeDialog = ({ prize, sessions, together, onSave, onClose }) => {
 };
 
 const Prizes = () => {
-  const { prizes, setPrizes, winners, settings, cleanUpMedia } = useStore();
+  const { participants, prizes, setPrizes, winners, settings, cleanUpMedia } = useStore();
   const { toast, confirm } = useToast();
   const [editing, setEditing] = useState(null);
 
@@ -105,7 +106,10 @@ const Prizes = () => {
   const sessions = [...new Set(prizes.map((p) => p.session))];
   const total = prizes.reduce((sum, p) => sum + quotaOf(p), 0);
 
-  const addNew = () => setEditing({ name: '', quota: 1, session: prizes.at(-1)?.session || 'Sesi 1', image: '' });
+  const wonOf = (prize) => winners.filter((w) => w.prizeId === prize.id).length;
+
+  const addTo = (session) => setEditing({ name: '', quota: 1, session, image: '' });
+  const addNew = () => addTo(prizes.at(-1)?.session || 'Sesi 1');
 
   const save = (prize) => {
     if (prize.id) setPrizes((prev) => prev.map((p) => (p.id === prize.id ? prize : p)));
@@ -115,7 +119,7 @@ const Prizes = () => {
   };
 
   const remove = async (prize) => {
-    const won = winners.filter((w) => w.prizeId === prize.id).length;
+    const won = wonOf(prize);
     const yes = await confirm({
       title: `Hapus "${prize.name}"?`,
       message: won > 0 ? `Hadiah ini sudah punya ${won} pemenang. Catatan pemenangnya tetap ada di halaman Pemenang.` : 'Hadiah ini belum diundi.',
@@ -136,14 +140,22 @@ const Prizes = () => {
           <h1>Hadiah</h1>
           <p>{prizes.length > 0 ? `${prizes.length} hadiah untuk ${total} pemenang.` : 'Apa yang diundi dan untuk berapa orang.'}</p>
         </div>
-        {prizes.length > 0 && <button type="button" className="btn btn-primary" onClick={addNew}><Plus size={18} /> Tambah hadiah</button>}
+        {prizes.length > 0 && (
+          <div className="row-actions">
+            <button type="button" className={`btn ${participants.length > 0 ? 'btn-primary' : ''}`} onClick={addNew}><Plus size={18} /> Tambah hadiah</button>
+            {participants.length > 0
+              ? <NextStep to="/admin/settings" label="Pengaturan" />
+              : <NextStep to="/admin/participants" label="Peserta" urgent />}
+          </div>
+        )}
       </header>
 
       {together && (
         <p className="note">
-          Di acara ini semua hadiah dalam satu sesi keluar <strong>sekaligus dalam satu putaran</strong>.
+          <Info size={18} />
+          <span>Di acara ini semua hadiah dalam satu sesi keluar <strong>sekaligus dalam satu putaran</strong>.
           Hadiahnya sama untuk semua? Cukup isi satu hadiah dengan jumlah pemenang 10 sampai 20.
-          Hadiahnya berbeda? Tambahkan satu per satu di sesi yang sama.
+          Hadiahnya berbeda? Tambahkan satu per satu di sesi yang sama.</span>
         </p>
       )}
 
@@ -155,26 +167,29 @@ const Prizes = () => {
         />
       ) : sessions.map((session) => {
         const group = prizes.filter((p) => p.session === session);
+        const quota = group.reduce((sum, p) => sum + quotaOf(p), 0);
+        const won = group.reduce((sum, p) => sum + Math.min(quotaOf(p), wonOf(p)), 0);
         return (
-          <section key={session} className="section">
-            <h2>{session} <small>{group.reduce((sum, p) => sum + quotaOf(p), 0)} pemenang</small></h2>
+          <section key={session} className="panel section">
+            <div className="panel-head">
+              <h2>{session}</h2>
+              <span className={won === quota ? 'state-done' : 'muted'}>{won === quota ? 'Selesai diundi' : won > 0 ? `${won} dari ${quota} pemenang diundi` : `${quota} pemenang`}</span>
+              <button type="button" className="btn btn-quiet" onClick={() => addTo(session)} aria-label={`Tambah hadiah ke ${session}`}><Plus size={16} /> Tambah</button>
+            </div>
             <ul className="prize-list">
-              {group.map((prize) => {
-                const won = winners.filter((w) => w.prizeId === prize.id).length;
-                return (
-                  <li key={prize.id}>
-                    <div className="thumb"><StoredImage src={prize.image} fallback={<Gift size={20} />} /></div>
-                    <span className="list-main">
-                      <strong>{prize.name}</strong>
-                      <small>{quotaOf(prize)} pemenang{won > 0 && `, ${won} sudah diundi`}</small>
-                    </span>
-                    <div className="row-actions">
-                      <button type="button" className="btn btn-icon" onClick={() => setEditing(prize)} aria-label={`Ubah ${prize.name}`} title="Ubah"><Pencil size={18} /></button>
-                      <button type="button" className="btn btn-icon" onClick={() => remove(prize)} aria-label={`Hapus ${prize.name}`} title="Hapus"><Trash2 size={18} /></button>
-                    </div>
-                  </li>
-                );
-              })}
+              {group.map((prize) => (
+                <li key={prize.id} className="prize">
+                  <div className="thumb"><StoredImage src={prize.image} fallback={<Gift size={26} />} /></div>
+                  <div className="prize-text">
+                    <strong>{prize.name}</strong>
+                    <span><b>{quotaOf(prize)}</b> pemenang{wonOf(prize) >= quotaOf(prize) ? ', selesai' : wonOf(prize) > 0 && `, ${wonOf(prize)} diundi`}</span>
+                  </div>
+                  <div className="prize-actions">
+                    <button type="button" className="btn btn-icon" onClick={() => setEditing(prize)} aria-label={`Ubah ${prize.name}`} title="Ubah"><Pencil size={18} /></button>
+                    <button type="button" className="btn btn-icon" onClick={() => remove(prize)} aria-label={`Hapus ${prize.name}`} title="Hapus"><Trash2 size={18} /></button>
+                  </div>
+                </li>
+              ))}
             </ul>
           </section>
         );

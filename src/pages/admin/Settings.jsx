@@ -8,6 +8,7 @@ import { DEFAULT_SETTINGS, SCREEN_PRESETS, MIN_SCREEN, MAX_SCREEN, isValidScreen
 import { STAGE_THEMES, getTheme } from '../../config/stageThemes';
 import { getTemplate } from '../../config/templates';
 import { saveMedia, checkPlayable } from '../../utils/mediaStore';
+import NextStep from '../../components/NextStep';
 import StagePreview from './StagePreview';
 
 const MB = 1024 * 1024;
@@ -343,13 +344,16 @@ const Settings = () => {
 
   return (
     <>
-      <header className="page-head">
-        <h1>Pengaturan</h1>
-        <p>Perubahan terlihat di contoh, dan dipakai di layar undian setelah disimpan.</p>
+      <header className="page-head page-head-action">
+        <div>
+          <h1>Pengaturan</h1>
+          <p>Perubahan terlihat di contoh, dan dipakai di layar undian setelah disimpan.</p>
+        </div>
+        <NextStep to="/admin/dashboard" label="Ringkasan" />
       </header>
 
       <div className="settings">
-        <div className="settings-form">
+        <div className="settings-form panel">
           <div className="tabs" role="tablist" aria-label="Bagian pengaturan">
             {TABS.map((t) => (
               <button
@@ -372,7 +376,7 @@ const Settings = () => {
           </div>
         </div>
 
-        <div className="settings-preview">
+        <div className="settings-preview deck-dark">
           <StagePreview
             settings={previewSettings}
             prizes={prizes}

@@ -4,10 +4,16 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import { Field, Switch } from '../../components/controls';
 import EmptyState from '../../components/EmptyState';
+import NextStep from '../../components/NextStep';
 import { parseNameList, readSheets, splitDuplicates, stripLabel, toParticipants } from '../../utils/people';
 import ImportDialog from './ImportDialog';
 
 const PAGE = 50;
+const PRESENCE = {
+  all: () => true,
+  present: (p) => p.isPresent,
+  absent: (p) => !p.isPresent,
+};
 
 const AddPeople = ({ useBib, existing, onAdd, onFile, reading }) => {
   const [text, setText] = useState('');
@@ -71,10 +77,11 @@ const AddPeople = ({ useBib, existing, onAdd, onFile, reading }) => {
 };
 
 const Participants = () => {
-  const { participants, setParticipants, settings } = useStore();
+  const { participants, setParticipants, prizes, settings } = useStore();
   const { useBib } = settings;
   const { toast, confirm } = useToast();
   const [search, setSearch] = useState('');
+  const [presence, setPresence] = useState('all');
   const [limit, setLimit] = useState(PAGE);
   const [reading, setReading] = useState(false);
   const [file, setFile] = useState(null); // { name, sheets }
@@ -136,27 +143,34 @@ const Participants = () => {
   const present = participants.filter((p) => p.isPresent).length;
   const query = search.trim().toLowerCase();
   const found = useMemo(
-    () => (query ? participants.filter((p) => p.name.toLowerCase().includes(query) || (useBib && (p.bibNumber || '').toLowerCase().includes(query))) : participants),
-    [participants, query, useBib],
+    () => participants.filter((p) => PRESENCE[presence](p)
+      && (!query || p.name.toLowerCase().includes(query) || (useBib && (p.bibNumber || '').toLowerCase().includes(query)))),
+    [participants, query, presence, useBib],
   );
 
   return (
     <>
-      <header className="page-head">
-        <h1>Peserta</h1>
-        <p>{participants.length > 0 ? `${participants.length} orang, ${present} hadir. Hanya yang hadir yang ikut diundi.` : 'Siapa saja yang ikut diundi.'}</p>
+      <header className="page-head page-head-action">
+        <div>
+          <h1>Peserta</h1>
+          <p>{participants.length > 0 ? 'Hanya yang hadir yang ikut diundi.' : 'Siapa saja yang ikut diundi?'}</p>
+        </div>
+        {participants.length > 0 && <NextStep to="/admin/prizes" label="Hadiah" urgent={prizes.length === 0} />}
       </header>
 
-      <section className="section">
-        <AddPeople useBib={useBib} existing={participants} onAdd={add} onFile={openFile} reading={reading} />
-      </section>
+      <div className={`split ${participants.length === 0 ? 'is-empty' : ''}`}>
+        <section className="panel panel-pad split-side">
+          <AddPeople useBib={useBib} existing={participants} onAdd={add} onFile={openFile} reading={reading} />
+        </section>
 
-      <section className="section">
-        {participants.length === 0 ? (
-          <EmptyState title="Belum ada peserta" message="Nama yang Anda tambahkan akan muncul di sini." />
-        ) : (
-          <>
+        {participants.length > 0 && (
+          <section className="panel">
             <div className="toolbar">
+              <div className="chips" role="group" aria-label="Saring kehadiran">
+                {[['all', 'Semua', participants.length], ['present', 'Hadir', present], ['absent', 'Absen', participants.length - present]].map(([id, label, count]) => (
+                  <button key={id} type="button" aria-pressed={presence === id} onClick={() => { setPresence(id); setLimit(PAGE); }}>{label} <span>{count}</span></button>
+                ))}
+              </div>
               <input
                 type="search"
                 className="toolbar-search"
@@ -166,11 +180,12 @@ const Participants = () => {
                 onChange={(e) => { setSearch(e.target.value); setLimit(PAGE); }}
               />
               {labelled > 0 && <button type="button" className="btn" onClick={cleanLabels} title='Menghapus tulisan seperti "Nama BIB:" di depan nama'><Eraser size={16} /> Rapikan {labelled} nama</button>}
-              <button type="button" className="btn" onClick={removeAll}><Trash2 size={16} /> Hapus semua</button>
             </div>
 
             {found.length === 0 ? (
-              <EmptyState title={`"${search}" tidak ditemukan`} message="Coba ketik sebagian namanya saja." />
+              query
+                ? <EmptyState title={`"${search}" tidak ditemukan`} message="Coba ketik sebagian namanya saja." />
+                : <EmptyState title={presence === 'absent' ? 'Tidak ada yang absen' : 'Tidak ada yang hadir'} />
             ) : (
               <div className="table-wrap">
                 <table>
@@ -202,15 +217,14 @@ const Participants = () => {
               </div>
             )}
 
-            {found.length > limit && (
-              <div className="more">
-                <span className="muted">Menampilkan {limit} dari {found.length}</span>
-                <button type="button" className="btn" onClick={() => setLimit((n) => n + PAGE * 2)}>Tampilkan lagi</button>
-              </div>
-            )}
-          </>
+            <div className="panel-foot">
+              <span className="muted">Menampilkan {Math.min(limit, found.length)} dari {found.length}</span>
+              {found.length > limit && <button type="button" className="btn" onClick={() => setLimit((n) => n + PAGE * 2)}>Tampilkan lagi</button>}
+              <button type="button" className="btn btn-quiet" onClick={removeAll}><Trash2 size={16} /> Hapus semua</button>
+            </div>
+          </section>
         )}
-      </section>
+      </div>
 
       {file && (
         <ImportDialog

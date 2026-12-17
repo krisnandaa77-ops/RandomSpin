@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import logo from '../../assets/logo-cw-dark.png';
+import logo from '../../assets/logo-cw-light.png';
 
 const DEFAULT_PIN = '1234';
 const PIN_KEY = 'spin_admin_pin';
@@ -53,7 +53,7 @@ const LoginGate = ({ children }) => {
   if (authenticated) return children;
 
   return (
-    <main className="standalone">
+    <main className="standalone login-page">
       <form className="login" onSubmit={(e) => { e.preventDefault(); if (pin.every(Boolean)) verify(pin.join('')); }}>
         <img src={logo} alt="Cellular World" />
         <h1>Panel undian</h1>

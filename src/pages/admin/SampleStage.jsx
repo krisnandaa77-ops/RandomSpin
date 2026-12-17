@@ -19,8 +19,9 @@ const SAMPLE_PRIZES = {
 };
 const NONE = [];
 
-// The real spin stage with example content. Not interactive.
-const SampleStage = ({ settings, prizes = NONE, participants = NONE, count, view = 'winner', screen, maxHeight }) => {
+// The real spin stage, not interactive. With `winners` it shows what the spin screen opens with
+// right now; without, it is filled with example names.
+const SampleStage = ({ settings, prizes = NONE, participants = NONE, winners, eligibleCount, count: exampleCount, view: exampleView = 'winner', screen, maxHeight }) => {
   const [frameRef, frame] = useElementSize();
 
   const size = settings.screenMode === 'custom'
@@ -30,20 +31,30 @@ const SampleStage = ({ settings, prizes = NONE, participants = NONE, count, view
   const height = maxHeight ? Math.min(maxHeight, natural) : natural;
 
   const rounds = useMemo(
-    () => buildRounds(prizes.length ? prizes : SAMPLE_PRIZES[settings.drawMode], NONE, settings.drawMode),
-    [prizes, settings.drawMode],
+    () => buildRounds(prizes.length ? prizes : SAMPLE_PRIZES[settings.drawMode], winners || NONE, settings.drawMode),
+    [prizes, winners, settings.drawMode],
   );
-  const round = rounds[0];
+  const live = Boolean(winners);
+  const round = live ? rounds.find((r) => !r.done) || rounds.at(-1) : rounds[0];
+  const count = live ? round.slots.length : exampleCount;
+  const view = live ? 'idle' : exampleView;
 
   // Use the real participants once there are enough of them, sample names until then.
   const useReal = participants.length >= count;
-  const slots = useMemo(() => Array.from({ length: count }, (_, i) => ({
+  const slots = useMemo(() => Array.from({ length: count }, (_, i) => (live ? {
+    name: round.slots[i].record?.name,
+    bibNumber: settings.useBib ? round.slots[i].record?.bibNumber : '',
+    label: round.prizes.length > 1 ? round.slots[i].prize.name : '',
+  } : {
     name: useReal ? participants[i].name : SAMPLE_NAMES[i % SAMPLE_NAMES.length],
     bibNumber: settings.useBib ? (useReal ? participants[i].bibNumber : String(1001 + i * 37)) : '',
     label: round.prizes.length > 1 ? round.slots[Math.floor((i * round.slots.length) / count)].prize.name : '',
-  })), [count, useReal, participants, settings.useBib, round]);
+  })), [live, count, useReal, participants, settings.useBib, round]);
 
-  const slotFlags = useCallback(() => ({ spinning: view === 'spinning', winner: view === 'winner' }), [view]);
+  const slotFlags = useCallback((i) => ({
+    spinning: view === 'spinning',
+    winner: live ? Boolean(round.slots[i]?.record) : view === 'winner',
+  }), [view, live, round]);
 
   return (
     <div ref={frameRef} className="stage-frame">
@@ -58,9 +69,9 @@ const SampleStage = ({ settings, prizes = NONE, participants = NONE, count, view
             quota: count,
             prizes: round.prizes.map((p) => ({ ...p, quota: quotaOf(p) })),
           }}
-          rounds={rounds.filter((r) => r.session === round.session).map((r) => ({ id: r.id, name: r.title, active: r === round }))}
+          rounds={rounds.filter((r) => r.session === round.session).map((r) => ({ id: r.id, name: r.title, done: r.done, active: r === round }))}
           sessions={[...new Set(rounds.map((r) => r.session))].map((name) => ({ name, active: name === round.session }))}
-          eligibleCount={participants.length || 250}
+          eligibleCount={eligibleCount ?? (participants.length || 250)}
           slots={slots}
           slotFlags={slotFlags}
           nav={rounds.length > 1 ? {} : null}
@@ -70,7 +81,7 @@ const SampleStage = ({ settings, prizes = NONE, participants = NONE, count, view
               <SpinProgress progress={0.6} variant={settings.progressStyle} />
               <button className="stage-btn stage-btn-stop"><Square /> Berhenti</button>
             </>
-          ) : (
+          ) : !(live && round.done) && (
             <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor || undefined }}><Shuffle /> Mulai acak</button>
           )}
         />

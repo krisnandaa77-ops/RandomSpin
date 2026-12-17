@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download, Printer, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
@@ -23,6 +23,14 @@ const PRINT_STYLES = `
 const Winners = () => {
   const { currentEvent, winners, setWinners, settings } = useStore();
   const { toast, confirm } = useToast();
+  const [search, setSearch] = useState('');
+  const [prize, setPrize] = useState(''); // '' = all
+
+  const prizeNames = [...new Set(winners.map((w) => w.prizeName))];
+  const query = search.trim().toLowerCase();
+  const shown = winners
+    .map((w, i) => ({ ...w, no: i + 1 }))
+    .filter((w) => (!prize || w.prizeName === prize) && (!query || w.name.toLowerCase().includes(query) || (settings.useBib && (w.bibNumber || '').toLowerCase().includes(query))));
 
   const columns = [
     { title: 'Sesi', value: (w) => w.session },
@@ -91,25 +99,45 @@ const Winners = () => {
         <EmptyState title="Belum ada pemenang" message="Buka layar undian untuk mulai mengundi." />
       ) : (
         <>
-          <div className="table-wrap">
-            <table className="table-winners">
-              <thead>
-                <tr><th className="col-no">No</th>{columns.map((c) => <th key={c.title}>{c.title}</th>)}</tr>
-              </thead>
-              <tbody>
-                {winners.map((w, i) => (
-                  <tr key={w.id}>
-                    <td className="col-no">{i + 1}</td>
-                    {columns.map((c) => <td key={c.title} data-label={c.title} className={c.main ? 'col-name' : ''}>{c.value(w)}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="more">
-            <span className="muted">Mau mengulang dari awal?</span>
-            <button type="button" className="btn" onClick={reset}><Trash2 size={16} /> Hapus semua pemenang</button>
-          </div>
+          <section className="panel">
+            <div className="toolbar">
+              <input
+                type="search"
+                className="toolbar-search"
+                aria-label="Cari pemenang"
+                placeholder={settings.useBib ? 'Cari nama atau nomor BIB' : 'Cari nama'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {prizeNames.length > 1 && (
+                <select className="toolbar-select" aria-label="Saring hadiah" value={prize} onChange={(e) => setPrize(e.target.value)}>
+                  <option value="">Semua hadiah</option>
+                  {prizeNames.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              )}
+            </div>
+            {shown.length === 0 ? <EmptyState title="Tidak ada yang cocok" message="Ubah pencarian atau pilihan hadiahnya." /> : (
+              <div className="table-wrap">
+                <table className="table-winners">
+                  <thead>
+                    <tr><th className="col-no">No</th>{columns.map((c) => <th key={c.title}>{c.title}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((w) => (
+                      <tr key={w.id}>
+                        <td className="col-no">{w.no}</td>
+                        {columns.map((c) => <td key={c.title} data-label={c.title} className={c.main ? 'col-name' : ''}>{c.value(w)}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="panel-foot">
+              <span className="muted">Mau mengulang dari awal?</span>
+              <button type="button" className="btn btn-quiet" onClick={reset}><Trash2 size={16} /> Hapus semua pemenang</button>
+            </div>
+          </section>
         </>
       )}
     </>
