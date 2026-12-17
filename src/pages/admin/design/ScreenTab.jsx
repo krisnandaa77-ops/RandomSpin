@@ -1,6 +1,8 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { ChoiceList, Field, Segmented, SwitchRow } from '../../../components/controls';
 import { SCREEN_PRESETS, MIN_SCREEN, MAX_SCREEN, isValidScreenSide } from '../../../config/settings';
+import { buildRounds } from '../../../utils/rounds';
 
 const PresetShape = ({ width, height }) => {
   const scale = 28 / Math.max(width, height);
@@ -14,8 +16,10 @@ const Preset = ({ label, detail, width, height, active, onClick }) => (
   </button>
 );
 
-const ScreenTab = ({ draft, update, sizeValid }) => {
+const ScreenTab = ({ draft, update, sizeValid, prizes, onColumns }) => {
   const custom = draft.screenMode === 'custom';
+  const columns = Number(draft.gridColumns) || 0;
+  const mostWinners = Math.max(0, ...buildRounds(prizes, [], draft.drawMode).map((r) => r.slots.length));
   const setSide = (key) => (e) => update({ screenMode: 'custom', [key]: e.target.value === '' ? '' : Number(e.target.value) });
   return (
     <>
@@ -54,9 +58,14 @@ const ScreenTab = ({ draft, update, sizeValid }) => {
         />
       )}
       <Segmented
-        label="Jumlah kolom pemenang"
-        value={Number(draft.gridColumns) || 0}
-        onChange={(gridColumns) => update({ gridColumns })}
+        label="Nama per baris"
+        value={columns}
+        onChange={(gridColumns) => { update({ gridColumns }); onColumns(gridColumns); }}
+        hint={mostWinners > 0 && columns > mostWinners ? (
+          <>Ini hanya mengatur susunan nama. Sekali acak paling banyak {mostWinners} pemenang, jadi di layar undian barisnya belum penuh. <Link to="/admin/prizes">Ubah jumlah pemenang di Hadiah</Link></>
+        ) : (
+          <>Berapa nama yang berjajar ke samping. Jumlah pemenang diatur di <Link to="/admin/prizes">Hadiah</Link>.</>
+        )}
         options={[{ value: 0, label: 'Otomatis' }, ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: String(n) }))]}
       />
       <SwitchRow

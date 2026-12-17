@@ -66,7 +66,7 @@ Halaman **Tampilan** punya empat template layar undian:
 2. Sesuaikan bila perlu:
    - **Gaya:** judul, paduan warna siap pakai atau warna sendiri, huruf, dan animasi.
    - **Latar & logo:** gambar (maks. 25 MB) atau video (maks. 200 MB) untuk latar, dan logo sendiri.
-   - **Layar:** *Otomatis*, ukuran siap pakai, atau ukuran sendiri dalam piksel. Pakai *Piksel asli 1:1* bila videotron hanya mengambil sebagian monitor.
+   - **Layar:** *Otomatis*, ukuran siap pakai, atau ukuran sendiri dalam piksel. Pakai *Piksel asli 1:1* bila videotron hanya mengambil sebagian monitor. *Nama per baris* mengatur berapa nama berjajar ke samping; jumlah pemenangnya sendiri diatur di **Hadiah**.
 3. Atur jumlah pemenang di bawah contoh sesuai acara, lalu klik **Coba putar**. Percobaan ini tidak mencatat pemenang.
 4. Klik **Simpan**.
 

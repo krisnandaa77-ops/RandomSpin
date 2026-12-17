@@ -32,7 +32,7 @@ export const SwitchRow = ({ checked, onChange, title, hint }) => (
 );
 
 // Pick one of a few short options.
-export const Segmented = ({ label, hideLabel, options, value, onChange }) => {
+export const Segmented = ({ label, hideLabel, hint, options, value, onChange }) => {
   const id = useId();
   return (
     <div className="field">
@@ -44,6 +44,7 @@ export const Segmented = ({ label, hideLabel, options, value, onChange }) => {
           </button>
         ))}
       </div>
+      {hint && <small className="field-note">{hint}</small>}
     </div>
   );
 };

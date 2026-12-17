@@ -33,6 +33,7 @@ const Design = () => {
   const [params, setParams] = useSearchParams();
   const [busy, setBusy] = useState(''); // field being uploaded
   const [naming, setNaming] = useState(false);
+  const preview = useRef(null);
   const visited = useRef({}); // adjustments per built-in template, so switching back and forth keeps them
 
   const tab = TABS.some((t) => t.id === params.get('bagian')) ? params.get('bagian') : TABS[0].id;
@@ -92,6 +93,7 @@ const Design = () => {
         <div className="studio-desk">
           <div className="studio-preview">
             <StagePreview
+              ref={preview}
               settings={previewSettings}
               prizes={prizes}
               participants={participants}
@@ -119,7 +121,7 @@ const Design = () => {
             <div role="tabpanel" id="panel-tampilan" aria-labelledby={`tab-${tab}`} className="tab-panel">
               {tab === 'gaya' && <StyleTab draft={draft} update={update} />}
               {tab === 'latar' && <MediaTab draft={draft} update={update} busy={busy} setBusy={setBusy} />}
-              {tab === 'layar' && <ScreenTab draft={draft} update={update} sizeValid={sizeValid} />}
+              {tab === 'layar' && <ScreenTab draft={draft} update={update} sizeValid={sizeValid} prizes={prizes} onColumns={(n) => preview.current.fillRow(n)} />}
               {tab === 'gaya' && modified && (
                 <button type="button" className="btn studio-reset" onClick={reset}>Kembalikan ke {STAGE_THEMES[draft.theme].label} asli</button>
               )}

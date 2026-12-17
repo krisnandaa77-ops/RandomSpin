@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Play, Save } from 'lucide-react';
 import { Segmented } from '../../components/controls';
 import { buildRounds } from '../../utils/rounds';
@@ -17,7 +17,7 @@ const SWAP_MS = 60;
 const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 // The spin screen in any state, and a trial draw that records nothing.
-const StagePreview = ({ settings, prizes, participants, defaultCount, onSaveLook }) => {
+const StagePreview = ({ ref, settings, prizes, participants, defaultCount, onSaveLook }) => {
   const first = buildRounds(prizes, [], settings.drawMode)[0]?.slots.length;
   const [count, setCount] = useState(first ?? defaultCount);
   const [view, setView] = useState('winner');
@@ -37,6 +37,14 @@ const StagePreview = ({ settings, prizes, participants, defaultCount, onSaveLook
     setDemo(null);
     setView(next);
   };
+
+  // Names per row only show once there are enough names to fill a row.
+  useImperativeHandle(ref, () => ({
+    fillRow: (columns) => {
+      if (view === 'intro') show('winner');
+      setCount((current) => Math.max(current, columns));
+    },
+  }));
 
   const play = () => {
     clearInterval(timer.current);
@@ -67,7 +75,7 @@ const StagePreview = ({ settings, prizes, participants, defaultCount, onSaveLook
         <button type="button" className="btn stage-play" onClick={play} disabled={playing}><Play size={16} /> Coba putar</button>
         <Segmented label="Keadaan" hideLabel value={view} onChange={show} options={VIEWS} />
         <label className="stage-count">
-          <span>Jumlah</span>
+          <span>Jumlah nama</span>
           <select value={count} onChange={(e) => { show('winner'); setCount(Number(e.target.value)); }}>
             {counts.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
