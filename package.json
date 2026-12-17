@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:online": "vite build --mode online --outDir dist-online",
     "lint": "eslint .",
     "preview": "vite preview"
   },

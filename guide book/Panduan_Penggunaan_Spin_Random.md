@@ -4,10 +4,12 @@ Panduan untuk panitia acara Cellular World: dari menyiapkan data sampai mengundi
 
 Ada dua bagian:
 
-- **Panel admin** (`/admin`) untuk mengisi peserta, hadiah, dan tampilan. Dibuka dengan PIN panitia.
+- **Panel admin** (`/admin`) untuk mengisi peserta, hadiah, dan tampilan. Tim masuk dengan email dan kata sandi, operator cukup memakai link acara.
 - **Layar undian** yang menghadap penonton. Dibuka lewat tombol **Buka layar undian** di panel admin.
 
-> **Penting:** data tersimpan di browser yang dipakai untuk mengisinya. Siapkan acara langsung di komputer yang akan dipakai mengundi. Data tidak muncul di komputer lain, dan hilang bila data browser dihapus.
+Alamatnya **spinthewinner.site**. Data tersimpan di server, jadi acara yang disiapkan di satu laptop langsung bisa dibuka di laptop lain.
+
+> **Masih memakai alamat lama (spin-random-winner.vercel.app)?** Di sana data hanya tersimpan di browser yang dipakai mengisinya, dan tidak ada menu **Bagikan**. Cara memindahkannya ada di bagian [Cadangan dan pindah data](#cadangan-dan-pindah-data).
 
 ---
 
@@ -82,9 +84,39 @@ Mau dipakai lagi di acara lain? Klik **Simpan template** dan beri nama. Template
 
 ## 7. Ambil daftar pemenang
 
-Pemenang tercatat otomatis di menu **Pemenang**, dan bisa dicari per nama atau per hadiah. Unduh sebagai CSV untuk Excel, atau cetak untuk ditandatangani. Lakukan ini setelah acara, karena data hanya ada di browser tersebut.
+Pemenang tercatat otomatis di menu **Pemenang**, dan bisa dicari per nama atau per hadiah. Unduh sebagai CSV untuk Excel, atau cetak untuk ditandatangani.
+
+Ada perubahan mendadak? Klik ikon pensil di baris pemenang untuk mengganti nama, memindahkan hadiah, atau membatalkan kemenangannya.
 
 ---
+
+## Bagikan ke operator
+
+1. Buka acaranya, lalu pilih menu **Bagikan** dan klik **Aktifkan link**.
+2. Tentukan alamatnya, misalnya `spinthewinner.site/merdeka-run`, dan PIN 6 angka.
+3. Klik **Salin pesan untuk operator**, lalu kirim lewat WhatsApp.
+
+Operator membuka link itu, mengisi nama dan PIN, dan langsung bisa mengundi. Di acara tersebut operator bisa mengubah apa saja seperti tim. Acara lain tidak bisa ia buka.
+
+- **Riwayat perubahan** di halaman yang sama mencatat siapa mengubah apa, dan kapan.
+- Beberapa layar boleh terbuka bersamaan. Saat satu layar mengundi, layar lain menunggu, lalu menampilkan pemenang yang sama.
+- Setelah acara selesai, klik **Matikan link**. Operator langsung keluar. Mengganti PIN punya akibat yang sama.
+
+## Kalau internet putus
+
+Undian tetap jalan. Layar undian menampilkan tanda kecil **Offline**, dan pemenangnya dikirim begitu tersambung lagi. Jangan tutup browser atau membuka ulang halamannya selama masih offline.
+
+Selama offline, cukup **satu laptop** yang mengundi. Bila dua laptop terlanjur mengundi hadiah yang sama, semua hasilnya tetap tersimpan, dan undian yang belakangan ditandai di menu **Pemenang** untuk dicek.
+
+## Akun tim
+
+Di halaman **Acara**, klik **Kelola akun** untuk menambah orang yang boleh membuat acara. Operator tidak butuh akun.
+
+## Cadangan dan pindah data
+
+Di bagian bawah halaman **Acara**, klik **Unduh semua data** untuk menyimpan semua acara, gambar, dan template dalam satu file `.undian`.
+
+Untuk pindah dari alamat lama: unduh file itu di alamat lama, buka spinthewinner.site, lalu klik **Muat file**.
 
 ## Bagaimana pemenang ditentukan
 

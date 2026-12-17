@@ -1,0 +1,74 @@
+CREATE TABLE IF NOT EXISTS users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  name VARCHAR(60) NOT NULL,
+  password VARCHAR(255) NOT NULL,
+  is_owner TINYINT NOT NULL DEFAULT 0,
+  created_at INT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token CHAR(64) CHARACTER SET ascii NOT NULL PRIMARY KEY,
+  user_id INT UNSIGNED NULL,
+  event_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  name VARCHAR(60) NOT NULL,
+  seen_at INT UNSIGNED NOT NULL,
+  seen_event VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  expires_at INT UNSIGNED NOT NULL,
+  KEY by_event (event_id),
+  KEY by_user (user_id),
+  KEY by_seen (seen_event, seen_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS events (
+  id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  name VARCHAR(60) NOT NULL,
+  template VARCHAR(20) NOT NULL,
+  created_at VARCHAR(30) NOT NULL,
+  rev BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  deleted_at INT UNSIGNED NULL,
+  slug VARCHAR(40) CHARACTER SET ascii NULL UNIQUE,
+  pin VARCHAR(255) NULL,
+  shared TINYINT NOT NULL DEFAULT 0,
+  lock_by VARCHAR(40) CHARACTER SET ascii NULL,
+  lock_name VARCHAR(60) NULL,
+  lock_until INT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS items (
+  event_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  kind VARCHAR(12) CHARACTER SET ascii NOT NULL,
+  id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  seq DOUBLE NOT NULL DEFAULT 0,
+  data MEDIUMTEXT NOT NULL,
+  rev BIGINT UNSIGNED NOT NULL,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (event_id, kind, id),
+  KEY by_rev (event_id, rev)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  event_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  at INT UNSIGNED NOT NULL,
+  actor VARCHAR(60) NOT NULL,
+  team TINYINT NOT NULL,
+  note VARCHAR(400) NOT NULL,
+  KEY by_event (event_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS media (
+  id VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  type VARCHAR(60) NOT NULL,
+  size BIGINT UNSIGNED NOT NULL,
+  done TINYINT NOT NULL DEFAULT 0,
+  created_at INT UNSIGNED NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS attempts (
+  k VARCHAR(120) NOT NULL,
+  at INT UNSIGNED NOT NULL,
+  KEY by_key (k, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO events (id, name, template, created_at) VALUES ('*', 'Template tim', '', '');

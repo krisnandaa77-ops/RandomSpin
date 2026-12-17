@@ -41,7 +41,7 @@ const PrizeDialog = ({ prize, sessions, together, onSave, onClose }) => {
       update({ image: await saveMedia(await shrinkImage(file)) });
     } catch (error) {
       console.error(error);
-      setImageError('Gambar tidak bisa dibuka. Gunakan JPG, PNG, atau WEBP.');
+      setImageError(error.offline ? 'Gambar belum terkirim, koneksi internet terputus. Coba lagi.' : 'Gambar tidak bisa dibuka. Gunakan JPG, PNG, atau WEBP.');
     } finally {
       setBusy(false);
     }
@@ -98,7 +98,7 @@ const PrizeDialog = ({ prize, sessions, together, onSave, onClose }) => {
 };
 
 const Prizes = () => {
-  const { participants, prizes, setPrizes, winners, settings, cleanUpMedia } = useStore();
+  const { participants, prizes, setPrizes, winners, setWinners, settings, cleanUpMedia } = useStore();
   const { toast, confirm } = useToast();
   const [editing, setEditing] = useState(null);
 
@@ -112,8 +112,12 @@ const Prizes = () => {
   const addNew = () => addTo(prizes.at(-1)?.session || 'Sesi 1');
 
   const save = (prize) => {
-    if (prize.id) setPrizes((prev) => prev.map((p) => (p.id === prize.id ? prize : p)));
-    else setPrizes((prev) => [...prev, { ...prize, id: Date.now() }]);
+    if (prize.id) {
+      setPrizes((prev) => prev.map((p) => (p.id === prize.id ? prize : p)));
+      // Winners carry the name of their prize, so a correction has to reach them too.
+      const outdated = (w) => w.prizeId === prize.id && (w.prizeName !== prize.name || w.session !== prize.session);
+      if (winners.some(outdated)) setWinners((prev) => prev.map((w) => (outdated(w) ? { ...w, prizeName: prize.name, session: prize.session } : w)));
+    } else setPrizes((prev) => [...prev, { ...prize, id: Date.now() }]);
     cleanUpMedia();
     setEditing(null);
   };

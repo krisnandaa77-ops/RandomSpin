@@ -1,13 +1,15 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import EmptyState from '../../components/EmptyState';
+import { CLOUD } from '../../cloud/config';
 
 const SpinUnavailable = () => (
   <main className="standalone">
     <EmptyState
       title="Acara tidak ditemukan"
-      message="Data acara tersimpan di browser tempat acara itu dibuat. Buka halaman undian dari komputer dan browser yang sama."
-      action={<Link to="/admin/events" className="btn btn-primary">Buka daftar acara</Link>}
+      message={CLOUD
+        ? 'Acara ini sudah dihapus, atau Anda tidak punya akses ke sana.'
+        : 'Data acara tersimpan di browser tempat acara itu dibuat. Buka halaman undian dari komputer dan browser yang sama.'}
+      action={<a href="/admin" className="btn btn-primary">Buka panel acara</a>}
     />
   </main>
 );

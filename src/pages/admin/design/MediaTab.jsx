@@ -77,6 +77,8 @@ const MediaTab = ({ draft, update, busy, setBusy }) => {
       console.error(error);
       if (error.message === 'unsupported') {
         toast.error('Gunakan JPG, PNG, WEBP, MP4 (H.264), atau WEBM.', { title: 'File tidak bisa ditampilkan' });
+      } else if (error.offline) {
+        toast.error('Koneksi internet terputus. Coba lagi sebentar lagi.', { title: 'File belum terkirim' });
       } else {
         toast.error('Pastikan ruang disk cukup dan browser tidak dalam mode penyamaran.', { title: 'File tidak bisa disimpan' });
       }

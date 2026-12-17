@@ -1,16 +1,21 @@
-# React + Vite
+# Spin Random Winner
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Doorprize app for Cellular World events: an admin panel to prepare an event and a full-screen stage to draw the winners. React and Vite, no UI framework. The panel follows `design.md`. How to use it is in `guide book/`.
 
-Currently, two official plugins are available:
+## Two builds
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| | Local | Online |
+| --- | --- | --- |
+| Address | spin-random-winner.vercel.app | spinthewinner.site |
+| Build | `npm run build` → `dist` | `npm run build:online` → `dist-online` |
+| Data | in the browser | MySQL, through `server/api` (PHP 8) |
+| Sharing with operators | no | yes |
 
-## React Compiler
+`CLOUD` in `src/cloud/config.js` tells the two apart. `npm run dev` runs the local one.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Online version
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- `server/api/index.php` is the only entry point; `server/.htaccess` sends `/api` and `/media` to it.
+- The web root holds the contents of `dist-online` plus `server/`. `.github/workflows/hostinger.yml` puts that on the `hostinger` branch after every push to `main`, and the hosting deploys that branch.
+- Database credentials and uploads live **next to** the web root (`spin-config.php`, `spin-media/`), so a deploy never touches them. They never belong in this repository.
+- `src/cloud/sync.js` sends changes entry by entry, keeps unsent ones in localStorage, and asks for news every two seconds. Only one screen can hold the turn to draw.

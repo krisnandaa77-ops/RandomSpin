@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
-import { Download, Printer, Trash2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Download, Pencil, Printer, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import EmptyState from '../../components/EmptyState';
+import { findIssues } from '../../utils/rounds';
+import WinnerDialog from './WinnerDialog';
 
 const dateTime = (timestamp) => new Date(timestamp).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -21,10 +23,12 @@ const PRINT_STYLES = `
   @media print{body{padding:0}}`;
 
 const Winners = () => {
-  const { currentEvent, winners, setWinners, settings } = useStore();
+  const { currentEvent, participants, prizes, winners, setWinners, settings } = useStore();
   const { toast, confirm } = useToast();
   const [search, setSearch] = useState('');
   const [prize, setPrize] = useState(''); // '' = all
+  const [editing, setEditing] = useState(null);
+  const issues = useMemo(() => findIssues(prizes, winners, settings.allowDuplicate), [prizes, winners, settings.allowDuplicate]);
 
   const prizeNames = [...new Set(winners.map((w) => w.prizeName))];
   const query = search.trim().toLowerCase();
@@ -48,6 +52,23 @@ const Winners = () => {
       confirmText: 'Hapus semua',
     });
     if (yes) setWinners([]);
+  };
+
+  const save = (winner) => {
+    setWinners((prev) => prev.map((w) => (w.id === winner.id ? winner : w)));
+    setEditing(null);
+  };
+
+  const remove = async () => {
+    const yes = await confirm({
+      title: `Batalkan kemenangan ${editing.name}?`,
+      message: `"${editing.prizeName}" bisa diundi lagi di layar undian.`,
+      type: 'danger',
+      confirmText: 'Batalkan kemenangan',
+    });
+    if (!yes) return;
+    setWinners((prev) => prev.filter((w) => w.id !== editing.id));
+    setEditing(null);
   };
 
   const download = () => {
@@ -99,6 +120,12 @@ const Winners = () => {
         <EmptyState title="Belum ada pemenang" message="Buka layar undian untuk mulai mengundi." />
       ) : (
         <>
+          {issues.size > 0 && (
+            <p className="note note-warn">
+              <AlertTriangle size={18} />
+              <span>{issues.size} pemenang perlu dicek. Klik ikon pensil untuk mengubah nama atau membatalkannya.</span>
+            </p>
+          )}
           <section className="panel">
             <div className="toolbar">
               <input
@@ -120,13 +147,16 @@ const Winners = () => {
               <div className="table-wrap">
                 <table className="table-winners">
                   <thead>
-                    <tr><th className="col-no">No</th>{columns.map((c) => <th key={c.title}>{c.title}</th>)}</tr>
+                    <tr><th className="col-no">No</th>{columns.map((c) => <th key={c.title}>{c.title}</th>)}<th className="col-action"><span className="sr-only">Ubah</span></th></tr>
                   </thead>
                   <tbody>
                     {shown.map((w) => (
                       <tr key={w.id}>
                         <td className="col-no">{w.no}</td>
-                        {columns.map((c) => <td key={c.title} data-label={c.title} className={c.main ? 'col-name' : ''}>{c.value(w)}</td>)}
+                        {columns.map((c) => <td key={c.title} data-label={c.title} className={c.main ? 'col-name' : ''}>{c.main ? <span>{c.value(w)}{issues.has(w.id) && <small className="issue">{issues.get(w.id)}</small>}</span> : c.value(w)}</td>)}
+                        <td className="col-action">
+                          <button type="button" className="btn btn-icon" onClick={() => setEditing(w)} aria-label={`Ubah pemenang ${w.name}`} title="Ubah"><Pencil size={18} /></button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -139,6 +169,18 @@ const Winners = () => {
             </div>
           </section>
         </>
+      )}
+
+      {editing && (
+        <WinnerDialog
+          winner={winners.find((w) => w.id === editing.id) || editing}
+          prizes={prizes}
+          participants={participants}
+          useBib={settings.useBib}
+          onSave={save}
+          onRemove={remove}
+          onClose={() => setEditing(null)}
+        />
       )}
     </>
   );

@@ -4,6 +4,9 @@ import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import { startDrumRoll, stopDrumRoll, playWinnerSound } from '../../utils/sounds';
 import { buildRounds, pickRandom, quotaOf } from '../../utils/rounds';
+import { resolveMedia } from '../../utils/mediaStore';
+import { CLOUD } from '../../cloud/config';
+import { endTurn, takeTurn, useSync } from '../../cloud/sync';
 import SpinStage from './SpinStage';
 import SpinProgress from './SpinProgress';
 
@@ -46,6 +49,11 @@ const SpinScreen = () => {
   const [progress, setProgress] = useState(0);
   const drawRef = useRef(null); // the draw in progress, see beginDraw
 
+  // With several screens open, only one draws at a time.
+  const { drawing, online } = useSync();
+  const drawnElsewhere = Boolean(drawing) && !drawing.mine;
+  const [asking, setAsking] = useState(false);
+
   const spinning = phase === 'spinning';
   const pending = round ? round.slots.flatMap((slot, i) => (slot.record ? [] : [i])) : [];
 
@@ -68,10 +76,16 @@ const SpinScreen = () => {
     }
     stopDrumRoll();
   };
-  useEffect(() => cancelDraw, []);
+  useEffect(() => () => { cancelDraw(); endTurn(); }, []);
+
+  // Fetch every picture now, so a lost connection later doesn't leave a prize without one.
+  useEffect(() => {
+    if (CLOUD) for (const { image } of prizes) if (image) resolveMedia(image).catch(() => {});
+  }, [prizes]);
 
   const goTo = (id) => {
     if (spinning) return;
+    endTurn();
     setPhase('idle');
     setAbsent(NONE);
     setFresh(NONE);
@@ -106,6 +120,7 @@ const SpinScreen = () => {
     setRolling(null);
     setFresh(new Set(picks.map((pick) => pick.slotIndex)));
     setPhase('idle');
+    endTurn();
   };
 
   // ----------------------------------------------------------------------
@@ -160,15 +175,55 @@ const SpinScreen = () => {
     } else if (notEnough) {
       toast.error(`Dibutuhkan ${pending.length} peserta, yang tersedia ${eligible.length}. Tambah peserta atau ubah statusnya menjadi hadir.`, { title: 'Peserta tidak cukup' });
     } else if (canDraw) {
-      setIntroCount(INTRO_SECONDS);
-      setPhase('intro');
-      startDrumRoll();
+      inTurn('intro');
     }
   };
 
   const startFromIntro = () => {
-    if (canDraw) beginDraw(pending);
-    else setPhase('idle');
+    if (canDraw) {
+      beginDraw(pending);
+    } else {
+      setPhase('idle');
+      endTurn();
+    }
+  };
+
+  // What to do once it is this screen's turn. Goes through a ref because the latest data, which
+  // arrives together with the turn, may have changed what can still be drawn.
+  const actions = {
+    intro: () => {
+      setIntroCount(INTRO_SECONDS);
+      setPhase('intro');
+      startDrumRoll();
+    },
+    now: startFromIntro,
+    redraw: () => beginDraw([...absent].sort((a, b) => a - b)),
+  };
+  const possible = { intro: canDraw, now: canDraw, redraw: absent.size > 0 && eligible.length >= absent.size };
+  const latest = useRef(null);
+  useEffect(() => { latest.current = { actions, possible }; });
+
+  const inTurn = async (action) => {
+    if (!CLOUD) {
+      actions[action]();
+      return;
+    }
+    if (asking) return;
+    setAsking(true);
+    const turn = await takeTurn();
+    await new Promise((resolve) => setTimeout(resolve)); // let the new data reach the screen
+    setAsking(false);
+    if (turn.busy) {
+      toast.warning(`${turn.busy} sedang mengundi di layar lain. Tunggu sampai selesai.`);
+      return;
+    }
+    if (!latest.current.possible[action]) {
+      endTurn();
+      setPhase('idle');
+      toast.info('Hadiah ini baru saja diundi di layar lain.');
+      return;
+    }
+    latest.current.actions[action]();
   };
   const startFromIntroRef = useRef(startFromIntro);
   useEffect(() => { startFromIntroRef.current = startFromIntro; });
@@ -187,7 +242,7 @@ const SpinScreen = () => {
       toast.error(`Dibutuhkan ${absent.size} peserta pengganti, yang tersedia ${eligible.length}.`, { title: 'Peserta tidak cukup' });
       return;
     }
-    beginDraw([...absent].sort((a, b) => a - b));
+    inTurn('redraw');
   };
 
   const toggleAbsent = (slotIndex) => {
@@ -242,6 +297,8 @@ const SpinScreen = () => {
         </>
       );
     }
+    const waiting = <button className="stage-btn stage-btn-ghost" disabled><Shuffle /> Sedang diundi di layar lain</button>;
+    if (round && !round.done && drawnElsewhere) return waiting;
     if (!round || notEnough) {
       return (
         <button className="stage-btn stage-btn-warn" onClick={startSpin}>
@@ -251,15 +308,16 @@ const SpinScreen = () => {
     }
     if (!round.done) {
       return (
-        <button className="stage-btn stage-btn-start" onClick={startSpin}>
+        <button className="stage-btn stage-btn-start" onClick={startSpin} disabled={asking}>
           <Shuffle /> Mulai acak
         </button>
       );
     }
     if (absent.size > 0) {
+      if (drawnElsewhere) return waiting;
       return (
         <>
-          <button className="stage-btn stage-btn-respin" onClick={redrawAbsent}><Shuffle /> Undi ulang {absent.size} orang</button>
+          <button className="stage-btn stage-btn-respin" onClick={redrawAbsent} disabled={asking}><Shuffle /> Undi ulang {absent.size} orang</button>
           <button className="stage-btn stage-btn-ghost" onClick={() => setAbsent(NONE)}><Undo2 /> Batal</button>
         </>
       );
@@ -299,6 +357,7 @@ const SpinScreen = () => {
           done: rounds.every((r) => r.session !== name || r.done),
         }))}
         eligibleCount={eligible.length}
+        offline={CLOUD && !online}
         slots={slots}
         slotFlags={slotFlags}
         warning={warning}
@@ -307,8 +366,8 @@ const SpinScreen = () => {
           auto: phase === 'intro',
           count: introCount,
           canStart: canDraw,
-          onStart: startFromIntro,
-          onClose: () => { setPhase('idle'); stopDrumRoll(); },
+          onStart: phase === 'intro' ? startFromIntro : () => inTurn('now'),
+          onClose: () => { setPhase('idle'); stopDrumRoll(); endTurn(); },
         } : null}
         nav={rounds.length > 1 ? {
           prev: index > 0 ? () => goTo(rounds[index - 1].id) : undefined,

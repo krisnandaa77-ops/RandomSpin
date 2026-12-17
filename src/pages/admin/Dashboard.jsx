@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Check, ChevronRight, MonitorPlay } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, MonitorPlay, Share2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { getTemplate } from '../../config/templates';
 import { getTheme } from '../../config/stageThemes';
 import { getEventStatus } from '../../utils/eventStatus';
+import { CLOUD } from '../../cloud/config';
 import DrawMeter from '../../components/DrawMeter';
 import SampleStage from './SampleStage';
 
@@ -80,9 +81,12 @@ const Dashboard = () => {
 
   return (
     <>
-      <header className="page-head">
-        <h1>{currentEvent.name}</h1>
-        <p>Template {getTemplate(currentEvent.template).name}</p>
+      <header className="page-head page-head-action">
+        <div>
+          <h1>{currentEvent.name}</h1>
+          <p>Template {getTemplate(currentEvent.template).name}</p>
+        </div>
+        {CLOUD && <Link to="/admin/share" className="btn"><Share2 size={16} /> Bagikan ke operator</Link>}
       </header>
 
       <section className="deck" aria-label="Status undian">

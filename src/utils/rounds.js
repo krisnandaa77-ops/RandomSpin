@@ -36,6 +36,23 @@ export const buildRounds = (prizes, winners, drawMode) => {
   });
 };
 
+// Winners somebody should look at: two screens drew without a connection, or the quota was lowered.
+// The earlier draw stands, so this goes by time and not by place in the list.
+export const findIssues = (prizes, winners, allowDuplicate) => {
+  const issues = new Map(); // winner id -> what is wrong
+  const perPrize = new Map();
+  const people = new Set();
+  for (const winner of [...winners].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || 0)) {
+    const place = (perPrize.get(winner.prizeId) || 0) + 1;
+    perPrize.set(winner.prizeId, place);
+    const prize = prizes.find((p) => p.id === winner.prizeId);
+    if (prize && place > quotaOf(prize)) issues.set(winner.id, `Melebihi jumlah, hadiah ini untuk ${quotaOf(prize)} orang`);
+    if (!allowDuplicate && people.has(winner.participantId)) issues.set(winner.id, 'Sudah menang hadiah lain');
+    people.add(winner.participantId);
+  }
+  return issues;
+};
+
 // `count` different entries in random order (partial Fisher-Yates, every entry equally likely).
 export const pickRandom = (pool, count) => {
   const items = [...pool];

@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Copy, Trash2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, Copy, Trash2, Users } from 'lucide-react';
 import DrawMeter from '../../components/DrawMeter';
 import { getEventStatus } from '../../utils/eventStatus';
-import { useStore, eventData } from '../../context/StoreContext';
+import { useStore, eventData, useEventData } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
 import NameDialog from '../../components/NameDialog';
 import { TEMPLATES, getTemplate } from '../../config/templates';
@@ -11,6 +11,8 @@ import { themeLook } from '../../config/looks';
 import { STAGE_THEMES } from '../../config/stageThemes';
 import LookGallery from './LookGallery';
 import SampleStage from './SampleStage';
+import { CLOUD } from '../../cloud/config';
+import BackupBar from './BackupBar';
 
 const SCREEN = { width: 1280, height: 800 };
 
@@ -18,12 +20,7 @@ const today = () => new Date().toLocaleDateString('id-ID', { day: 'numeric', mon
 
 // One saved event: its spin screen as it looks now, and how far it is.
 const EventCard = ({ event, opened, onOpen, onCopy, onRemove }) => {
-  const data = useMemo(() => ({
-    participants: eventData(event.id, 'participants'),
-    prizes: eventData(event.id, 'prizes'),
-    winners: eventData(event.id, 'winners'),
-    settings: eventData(event.id, 'settings'),
-  }), [event.id]);
+  const data = useEventData(event.id);
   const status = useMemo(() => getEventStatus(data), [data]);
   const template = getTemplate(event.template);
 
@@ -132,6 +129,17 @@ const Events = () => {
           ))}
         </div>
       </section>
+
+      {CLOUD && (
+        <section className="panel backup">
+          <div>
+            <h2>Akun tim</h2>
+            <p className="muted">Orang yang boleh membuat acara. Operator tidak butuh akun, cukup link dan PIN acaranya.</p>
+          </div>
+          <Link to="/admin/team" className="btn"><Users size={16} /> Kelola akun</Link>
+        </section>
+      )}
+      <BackupBar />
 
       {dialog && (
         <NameDialog

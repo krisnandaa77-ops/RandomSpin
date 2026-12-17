@@ -173,6 +173,7 @@ const SpinStage = ({
   rounds = [], // rounds of the current session: { id, name, done, active }
   sessions = [], // { name, done, active }
   eligibleCount = 0,
+  offline = false,
   slots, // { name, bibNumber, label }; name is empty until something is drawn
   slotFlags, // (index) => { spinning, winner, fresh, absent, locked, interactive }
   warning,
@@ -315,6 +316,7 @@ const SpinStage = ({
                     </h2>
                     <div className="prize-meta">
                       <span className="prize-eligible"><strong>{eligibleCount}</strong> peserta</span>
+                      {offline && <span className="spin-offline" role="status" title="Undian tetap jalan. Pemenangnya dikirim begitu tersambung lagi.">Offline</span>}
                       <button className="btn-showcase" onClick={onShowcase} disabled={busy} title="Tampilkan hadiah besar di layar">
                         <Gift /> Lihat hadiah
                       </button>
