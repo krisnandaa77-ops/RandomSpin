@@ -1,5 +1,7 @@
-import React, { useState, useCallback, useEffect, createContext, useContext } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, createContext, useContext } from 'react';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { STORAGE_ERROR } from '../context/storage';
+import Modal from './Modal';
 
 const ToastContext = createContext();
 
@@ -7,120 +9,80 @@ export const useToast = () => useContext(ToastContext);
 
 let toastId = 0;
 
-const ICONS = {
-  success: <CheckCircle size={20} />,
-  error: <XCircle size={20} />,
-  warning: <AlertTriangle size={20} />,
-  info: <Info size={20} />,
-};
+const ICONS = { success: CheckCircle, error: XCircle, warning: AlertTriangle, info: Info };
+const DURATION = { success: 3500, info: 4500, warning: 6000, error: 8000 };
 
+// options: { title, duration, action: { label, onClick } }
 const ToastItem = ({ toast, onRemove }) => {
-  const [exiting, setExiting] = useState(false);
+  const { id, type, title, message, action, duration = action ? 8000 : DURATION[type] } = toast;
+  const Icon = ICONS[type];
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setExiting(true);
-      setTimeout(() => onRemove(toast.id), 350);
-    }, toast.duration || 3500);
+    const timer = setTimeout(() => onRemove(id), duration);
     return () => clearTimeout(timer);
-  }, [toast, onRemove]);
-
-  const handleClose = () => {
-    setExiting(true);
-    setTimeout(() => onRemove(toast.id), 350);
-  };
+  }, [id, duration, onRemove]);
 
   return (
-    <div className={`toast-item toast-${toast.type} ${exiting ? 'toast-exit' : 'toast-enter'}`}>
-      <div className="toast-icon">{ICONS[toast.type]}</div>
+    <div className={`toast toast-${type}`} role={type === 'error' ? 'alert' : 'status'}>
+      <Icon size={20} className="toast-icon" />
       <div className="toast-body">
-        {toast.title && <div className="toast-title">{toast.title}</div>}
-        <div className="toast-message">{toast.message}</div>
+        {title && <strong>{title}</strong>}
+        <span>{message}</span>
       </div>
-      <button className="toast-close" onClick={handleClose}>
-        <X size={16} />
+      {action && (
+        <button type="button" className="btn btn-link" onClick={() => { action.onClick(); onRemove(id); }}>{action.label}</button>
+      )}
+      <button type="button" className="toast-close" onClick={() => onRemove(id)} aria-label="Tutup pesan"><X size={16} /></button>
+    </div>
+  );
+};
+
+const ConfirmDialog = ({ dialog, onResolve }) => (
+  <Modal title={dialog.title || 'Konfirmasi'} onClose={() => onResolve(false)}>
+    <p>{dialog.message}</p>
+    <div className="modal-actions">
+      <button type="button" className="btn" onClick={() => onResolve(false)}>{dialog.cancelText || 'Batal'}</button>
+      <button type="button" className={`btn ${dialog.type === 'danger' ? 'btn-danger' : 'btn-primary'}`} onClick={() => onResolve(true)}>
+        {dialog.confirmText || 'Lanjutkan'}
       </button>
-      <div className="toast-progress" style={{ animationDuration: `${toast.duration || 3500}ms` }} />
     </div>
-  );
-};
-
-// Confirm dialog component
-const ConfirmDialog = ({ dialog, onResolve }) => {
-  const [exiting, setExiting] = useState(false);
-
-  const handleResolve = (result) => {
-    setExiting(true);
-    setTimeout(() => onResolve(result), 250);
-  };
-
-  return (
-    <div className={`confirm-overlay ${exiting ? 'confirm-overlay-exit' : ''}`}>
-      <div className={`confirm-dialog ${exiting ? 'confirm-dialog-exit' : ''}`}>
-        <div className="confirm-icon-wrap">
-          <div className={`confirm-icon confirm-icon-${dialog.type || 'warning'}`}>
-            {dialog.type === 'danger' ? <AlertTriangle size={32} /> : <AlertTriangle size={32} />}
-          </div>
-        </div>
-        <h3 className="confirm-title">{dialog.title || 'Konfirmasi'}</h3>
-        <p className="confirm-message">{dialog.message}</p>
-        <div className="confirm-actions">
-          <button className="btn btn-secondary confirm-btn" onClick={() => handleResolve(false)}>
-            {dialog.cancelText || 'Batal'}
-          </button>
-          <button
-            className={`btn confirm-btn ${dialog.type === 'danger' ? 'btn-danger-solid' : 'btn-primary'}`}
-            onClick={() => handleResolve(true)}
-          >
-            {dialog.confirmText || 'Ya, Lanjutkan'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
+  </Modal>
+);
 
 export const ToastProvider = ({ children }) => {
   const [toasts, setToasts] = useState([]);
-  const [confirmState, setConfirmState] = useState(null);
+  const [dialog, setDialog] = useState(null);
 
-  const addToast = useCallback((type, message, options = {}) => {
-    const id = ++toastId;
-    setToasts(prev => [...prev, { id, type, message, ...options }]);
+  const removeToast = useCallback((id) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
+
+  const value = useMemo(() => {
+    const add = (type) => (message, options = {}) => {
+      setToasts((prev) => [...prev.slice(-2), { id: ++toastId, type, message, ...options }]);
+    };
+    return {
+      toast: { success: add('success'), error: add('error'), warning: add('warning'), info: add('info') },
+      // Resolves to true when confirmed.
+      confirm: (options) => new Promise((resolve) => setDialog({ ...options, resolve })),
+    };
   }, []);
 
-  const removeToast = useCallback((id) => {
-    setToasts(prev => prev.filter(t => t.id !== id));
-  }, []);
-
-  const toast = {
-    success: (msg, opts) => addToast('success', msg, opts),
-    error: (msg, opts) => addToast('error', msg, opts),
-    warning: (msg, opts) => addToast('warning', msg, opts),
-    info: (msg, opts) => addToast('info', msg, opts),
-  };
-
-  const confirm = useCallback((options) => {
-    return new Promise((resolve) => {
-      setConfirmState({ ...options, resolve });
-    });
-  }, []);
-
-  const handleConfirmResolve = (result) => {
-    if (confirmState?.resolve) confirmState.resolve(result);
-    setConfirmState(null);
-  };
+  useEffect(() => {
+    const onStorageError = () => value.toast.error(
+      'Perubahan terakhir belum tersimpan. Hapus acara lama yang sudah tidak dipakai, lalu coba lagi.',
+      { title: 'Penyimpanan browser penuh' },
+    );
+    window.addEventListener(STORAGE_ERROR, onStorageError);
+    return () => window.removeEventListener(STORAGE_ERROR, onStorageError);
+  }, [value]);
 
   return (
-    <ToastContext.Provider value={{ toast, confirm }}>
+    <ToastContext.Provider value={value}>
       {children}
-      <div className="toast-container">
-        {toasts.map(t => (
-          <ToastItem key={t.id} toast={t} onRemove={removeToast} />
-        ))}
+      <div className="toasts">
+        {toasts.map((t) => <ToastItem key={t.id} toast={t} onRemove={removeToast} />)}
       </div>
-      {confirmState && (
-        <ConfirmDialog dialog={confirmState} onResolve={handleConfirmResolve} />
+      {dialog && (
+        <ConfirmDialog dialog={dialog} onResolve={(result) => { dialog.resolve(result); setDialog(null); }} />
       )}
     </ToastContext.Provider>
   );

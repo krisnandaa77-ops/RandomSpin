@@ -1,16 +1,25 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Loader2, Trash2, Upload } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { Palette, Eye, Save, Loader2, Upload, Monitor, Image as ImageIcon, BadgeCheck, LayoutGrid, Trash2 } from 'lucide-react';
 import { useToast } from '../../components/Toast';
+import { ChoiceList, Field, Segmented, SwitchRow } from '../../components/controls';
 import { DEFAULT_SETTINGS, SCREEN_PRESETS, MIN_SCREEN, MAX_SCREEN, isValidScreenSide } from '../../config/settings';
-import { saveMedia, pruneMedia, checkPlayable } from '../../utils/mediaStore';
+import { STAGE_THEMES, getTheme } from '../../config/stageThemes';
+import { getTemplate } from '../../config/templates';
+import { saveMedia, checkPlayable } from '../../utils/mediaStore';
 import StagePreview from './StagePreview';
 
 const MB = 1024 * 1024;
 const MAX_IMAGE = 25 * MB;
 const MAX_VIDEO = 200 * MB;
+const UPLOAD_VEIL = 0.4; // keeps text readable on an unknown picture
 
-const NUMERIC_FIELDS = new Set(['spinDuration', 'gridColumns', 'overlayOpacity', 'backgroundBlur']);
+const TABS = [
+  { id: 'undian', label: 'Undian' },
+  { id: 'layar', label: 'Layar' },
+  { id: 'tema', label: 'Tema' },
+];
 
 const FIT_OPTIONS = [
   { value: 'cover', label: 'Penuhi layar' },
@@ -18,9 +27,9 @@ const FIT_OPTIONS = [
   { value: 'fill', label: 'Tarik' },
 ];
 const FIT_HINTS = {
-  cover: 'Background memenuhi layar. Bagian tepi bisa terpotong bila rasionya berbeda.',
-  contain: 'Seluruh gambar terlihat. Sisa layar menjadi hitam bila rasionya berbeda.',
-  fill: 'Gambar ditarik mengikuti ukuran layar. Bisa terlihat gepeng bila rasionya berbeda.',
+  cover: 'Tepi gambar bisa terpotong bila bentuknya beda dengan layar.',
+  contain: 'Gambar terlihat utuh, sisa layar menjadi hitam.',
+  fill: 'Gambar ditarik mengikuti layar, bisa terlihat gepeng.',
 };
 const POSITION_OPTIONS = [
   { value: 'center', label: 'Tengah' },
@@ -31,31 +40,24 @@ const POSITION_OPTIONS = [
 ];
 
 const COLOR_FIELDS = [
-  ['titleColor', 'Warna Judul', '#ffffff'],
-  ['prizeTextColor', 'Warna Teks Hadiah', '#ffffff'],
-  ['slotText', 'Warna Teks Slot', '#ffffff'],
-  ['slotBg', 'Warna Background Slot', '#1e293b'],
-  ['slotBorder', 'Warna Border Slot', '#ffffff'],
-  ['spinShadowColor', 'Warna Shadow Slot', '#000000'],
-  ['btnColor', 'Warna Tombol Mulai', '#10b981'],
+  ['titleColor', 'Judul'],
+  ['prizeTextColor', 'Nama hadiah'],
+  ['slotText', 'Nama pemenang'],
+  ['slotBg', 'Kotak pemenang'],
+  ['slotBorder', 'Garis kotak'],
+  ['spinShadowColor', 'Bayangan kotak'],
+  ['btnColor', 'Tombol mulai'],
 ];
 
-const ColorInput = ({ label, name, value, fallback, onChange }) => (
+const ColorInput = ({ label, value, themeColor, onChange }) => (
   <div className="color-field">
-    <label className="form-label">{label}</label>
-    <div className="color-input-row">
-      {/* The native picker only understands #rrggbb, the text box accepts any CSS color. */}
-      <input type="color" name={name} value={/^#[0-9a-f]{6}$/i.test(value) ? value : fallback} onChange={onChange} className="color-picker" />
-      <input type="text" name={name} value={value} onChange={onChange} className="form-input color-text" />
-    </div>
-  </div>
-);
-
-const Segmented = ({ options, value, onChange }) => (
-  <div className="segmented">
-    {options.map((o) => (
-      <button key={o.value} type="button" className={value === o.value ? 'active' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
-    ))}
+    <Field label={label}>
+      {/* The picker only understands #rrggbb; older saves may contain any CSS colour. */}
+      {(props) => <input {...props} type="color" value={/^#[0-9a-f]{6}$/i.test(value) ? value : themeColor} onChange={(e) => onChange(e.target.value)} />}
+    </Field>
+    {value
+      ? <button type="button" className="btn btn-link" onClick={() => onChange('')}>Ikut tema</button>
+      : <span className="muted">Ikut tema</span>}
   </div>
 );
 
@@ -64,13 +66,13 @@ const UploadBox = ({ accept, busy, title, hint, onFile }) => {
   const pick = (file) => { if (file && !busy) onFile(file); };
   return (
     <label
-      className={`upload-drop ${dragging ? 'dragging' : ''}`}
+      className={`file-drop ${dragging ? 'is-dragging' : ''}`}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]); }}
     >
-      {busy ? <Loader2 size={24} className="animate-spin" /> : <Upload size={24} />}
-      <strong>{busy ? 'Memproses file...' : title}</strong>
+      {busy ? <Loader2 size={24} className="spin" /> : <Upload size={24} />}
+      <strong>{busy ? 'Memproses file' : title}</strong>
       <span>{hint}</span>
       <input type="file" accept={accept} disabled={busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
     </label>
@@ -82,77 +84,254 @@ const PresetShape = ({ width, height }) => {
   return <span className="preset-shape"><span style={{ width: Math.max(6, width * scale), height: Math.max(6, height * scale) }} /></span>;
 };
 
-const Settings = () => {
-  const { settings: savedSettings, setSettings: setSavedSettings, prizes, participants } = useStore();
-  const { toast } = useToast();
+const Preset = ({ label, detail, width, height, active, onClick }) => (
+  <button type="button" className="preset" aria-pressed={active} onClick={onClick}>
+    <PresetShape width={width} height={height} />
+    <span><strong>{label}</strong><small>{detail}</small></span>
+  </button>
+);
 
-  const [settings, setSettings] = useState(savedSettings);
+const DrawTab = ({ draft, update, name, setName }) => (
+  <>
+    <Field label="Nama acara" hint="Hanya tampil di panel admin.">
+      {(props) => <input {...props} type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />}
+    </Field>
+    <Field label="Judul di layar undian" hint="Boleh dikosongkan.">
+      {(props) => <input {...props} type="text" value={draft.title} onChange={(e) => update({ title: e.target.value })} placeholder="Contoh: UNDIAN DOORPRIZE" />}
+    </Field>
+    <ChoiceList
+      label="Cara mengundi"
+      value={draft.drawMode}
+      onChange={(drawMode) => update({ drawMode })}
+      options={[
+        { value: 'prize', label: 'Satu per satu hadiah', hint: 'Setiap hadiah punya putarannya sendiri.' },
+        { value: 'session', label: 'Semua hadiah dalam satu sesi sekaligus', hint: 'Satu putaran langsung mengeluarkan semua pemenang sesi itu.' },
+      ]}
+    />
+    <Field label="Lama mengacak (detik)">
+      {(props) => <input {...props} type="number" min="1" max="120" value={draft.spinDuration} className="input-short" onChange={(e) => update({ spinDuration: e.target.value === '' ? '' : Number(e.target.value) })} />}
+    </Field>
+    <SwitchRow
+      title="Pakai nomor BIB"
+      hint={draft.useBib ? 'Nomor BIB tampil di peserta, layar undian, dan daftar pemenang.' : 'Hanya nama yang dipakai. Nomor BIB yang sudah tersimpan tidak terhapus.'}
+      checked={draft.useBib}
+      onChange={(useBib) => update({ useBib })}
+    />
+    <SwitchRow
+      title="Boleh menang lebih dari sekali"
+      hint={draft.allowDuplicate ? 'Pemenang masih bisa menang di hadiah lain.' : 'Yang sudah menang tidak ikut diundi lagi.'}
+      checked={draft.allowDuplicate}
+      onChange={(allowDuplicate) => update({ allowDuplicate })}
+    />
+  </>
+);
+
+const ScreenTab = ({ draft, update, sizeValid }) => {
+  const custom = draft.screenMode === 'custom';
+  const setSide = (key) => (e) => update({ screenMode: 'custom', [key]: e.target.value === '' ? '' : Number(e.target.value) });
+  return (
+    <>
+      <div className="field">
+        <span className="field-label">Ukuran layar</span>
+        <div className="preset-grid">
+          <Preset label="Otomatis" detail="Ikuti layar" width={16} height={10} active={!custom} onClick={() => update({ screenMode: 'auto' })} />
+          {SCREEN_PRESETS.map((p) => (
+            <Preset
+              key={p.label}
+              {...p}
+              detail={`${p.width} × ${p.height}`}
+              active={custom && draft.screenWidth === p.width && draft.screenHeight === p.height}
+              onClick={() => update({ screenMode: 'custom', screenWidth: p.width, screenHeight: p.height })}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="form-grid">
+        <Field label="Lebar (piksel)" error={custom && !isValidScreenSide(draft.screenWidth) ? `Isi angka ${MIN_SCREEN} sampai ${MAX_SCREEN}.` : ''}>
+          {(props) => <input {...props} type="number" name="screenWidth" value={draft.screenWidth} onChange={setSide('screenWidth')} min={MIN_SCREEN} max={MAX_SCREEN} />}
+        </Field>
+        <Field label="Tinggi (piksel)" error={custom && !isValidScreenSide(draft.screenHeight) ? `Isi angka ${MIN_SCREEN} sampai ${MAX_SCREEN}.` : ''}>
+          {(props) => <input {...props} type="number" name="screenHeight" value={draft.screenHeight} onChange={setSide('screenHeight')} min={MIN_SCREEN} max={MAX_SCREEN} />}
+        </Field>
+      </div>
+      {custom && sizeValid && (
+        <ChoiceList
+          label="Penempatan di monitor"
+          value={draft.screenFit}
+          onChange={(screenFit) => update({ screenFit })}
+          options={[
+            { value: 'fit', label: 'Skala otomatis', hint: 'Diperbesar atau diperkecil sampai pas di monitor.' },
+            { value: 'native', label: 'Piksel asli 1:1', hint: 'Mulai dari pojok kiri atas, untuk videotron yang mengambil sebagian monitor. Tekan F11.' },
+          ]}
+        />
+      )}
+      <Segmented
+        label="Jumlah kolom pemenang"
+        value={Number(draft.gridColumns) || 0}
+        onChange={(gridColumns) => update({ gridColumns })}
+        options={[{ value: 0, label: 'Otomatis' }, ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: String(n) }))]}
+      />
+      <SwitchRow
+        title="Nomor urut pemenang"
+        hint="Angka 1, 2, 3 di depan nama. Membantu saat pemenangnya banyak."
+        checked={draft.numbered}
+        onChange={(numbered) => update({ numbered })}
+      />
+    </>
+  );
+};
+
+const ThemeTab = ({ draft, update, busy, upload }) => {
+  const theme = getTheme(draft.theme);
+  return (
+    <>
+      <Segmented
+        label="Tema dasar"
+        value={draft.theme}
+        onChange={(id) => update({ theme: id, ...(draft.backgroundUrl ? {} : STAGE_THEMES[id].veil) })}
+        options={Object.entries(STAGE_THEMES).map(([value, { label }]) => ({ value, label }))}
+      />
+      <Segmented
+        label="Animasi saat mengacak"
+        value={draft.progressStyle}
+        onChange={(progressStyle) => update({ progressStyle })}
+        options={[{ value: 'bar', label: 'Garis berjalan' }, { value: 'runner', label: 'Pelari ke garis finis' }]}
+      />
+
+      <section className="subsection">
+        <h3>Background</h3>
+        <UploadBox
+          accept="image/*,video/*"
+          busy={busy === 'backgroundUrl'}
+          title={draft.backgroundUrl ? 'Ganti background' : 'Upload background sendiri'}
+          hint={`Gambar maks. ${MAX_IMAGE / MB} MB, video maks. ${MAX_VIDEO / MB} MB`}
+          onFile={(file) => upload('backgroundUrl', file)}
+        />
+        {draft.backgroundUrl && (
+          <>
+            <button type="button" className="btn" onClick={() => update({ backgroundUrl: '', ...theme.veil })}><Trash2 size={16} /> Pakai background tema</button>
+            <Segmented label="Cara mengisi layar" value={draft.backgroundFit} onChange={(backgroundFit) => update({ backgroundFit })} options={FIT_OPTIONS} />
+            <small className="field-note">{FIT_HINTS[draft.backgroundFit]}</small>
+            {draft.backgroundFit !== 'fill' && (
+              <Segmented label="Posisi gambar" value={draft.backgroundPosition} onChange={(backgroundPosition) => update({ backgroundPosition })} options={POSITION_OPTIONS} />
+            )}
+          </>
+        )}
+        <div className="form-grid">
+          <Field label={`${theme.light ? 'Cerahkan' : 'Gelapkan'} background: ${Math.round(draft.overlayOpacity * 100)}%`}>
+            {(props) => <input {...props} type="range" name="overlayOpacity" min="0" max="0.9" step="0.05" value={draft.overlayOpacity} onChange={(e) => update({ overlayOpacity: Number(e.target.value) })} />}
+          </Field>
+          <Field label={`Buramkan background: ${draft.backgroundBlur}`}>
+            {(props) => <input {...props} type="range" name="backgroundBlur" min="0" max="20" step="1" value={draft.backgroundBlur} onChange={(e) => update({ backgroundBlur: Number(e.target.value) })} />}
+          </Field>
+        </div>
+      </section>
+
+      <section className="subsection">
+        <h3>Logo</h3>
+        <Segmented
+          label="Logo di layar"
+          value={draft.logoUrl === '' || draft.logoUrl === 'none' ? draft.logoUrl : 'upload'}
+          onChange={(value) => { if (value !== 'upload') update({ logoUrl: value }); }}
+          options={[
+            { value: '', label: 'Cellular World' },
+            { value: 'none', label: 'Tanpa logo' },
+            ...(draft.logoUrl && draft.logoUrl !== 'none' ? [{ value: 'upload', label: 'Logo sendiri' }] : []),
+          ]}
+        />
+        <UploadBox accept="image/*" busy={busy === 'logoUrl'} title="Upload logo sendiri" hint="Paling rapi dengan PNG transparan" onFile={(file) => upload('logoUrl', file)} />
+      </section>
+
+      <section className="subsection">
+        <h3>Warna</h3>
+        <div className="color-grid">
+          {COLOR_FIELDS.map(([key, label]) => (
+            <ColorInput key={key} label={label} value={draft[key]} themeColor={theme.colors[key]} onChange={(value) => update({ [key]: value })} />
+          ))}
+        </div>
+      </section>
+    </>
+  );
+};
+
+// Unsaved edits per event, so they survive a visit to another page.
+const drafts = new Map();
+
+const Settings = () => {
+  const { currentEvent, renameEvent, settings: saved, setSettings: setSaved, prizes, participants, cleanUpMedia } = useStore();
+  const { toast } = useToast();
+  const [params, setParams] = useSearchParams();
   const [busy, setBusy] = useState(''); // field being uploaded
 
-  useEffect(() => { setSettings(savedSettings); }, [savedSettings]);
+  const [edits, setEdits] = useState(() => drafts.get(currentEvent.id) || {});
+  const [name, setName] = useState(currentEvent.name);
+  const draft = { ...saved, ...edits };
 
-  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
-  const custom = settings.screenMode === 'custom';
-  const sizeValid = isValidScreenSide(settings.screenWidth) && isValidScreenSide(settings.screenHeight);
+  const dirtyKeys = Object.keys(edits).filter((key) => edits[key] !== saved[key]);
+  const dirty = dirtyKeys.length > 0 || (name.trim() && name.trim() !== currentEvent.name);
 
-  const update = (patch) => setSettings((prev) => ({ ...prev, ...patch }));
+  useEffect(() => { drafts.set(currentEvent.id, edits); }, [currentEvent.id, edits]);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    update({ [name]: NUMERIC_FIELDS.has(name) ? Number(value) : value });
-  };
+  const update = (patch) => setEdits((prev) => ({ ...prev, ...patch }));
 
-  const handleSize = (e) => {
-    const { name, value } = e.target;
-    update({ screenMode: 'custom', [name]: value === '' ? '' : Number(value) });
-  };
+  const sizeValid = isValidScreenSide(draft.screenWidth) && isValidScreenSide(draft.screenHeight);
+  const tab = TABS.some((t) => t.id === params.get('bagian')) ? params.get('bagian') : TABS[0].id;
 
-  const handleSave = () => {
-    if (custom && !sizeValid) {
-      toast.error(`Lebar dan tinggi layar harus berupa angka bulat ${MIN_SCREEN} sampai ${MAX_SCREEN} piksel.`, { title: 'Ukuran layar belum benar' });
+  const save = () => {
+    if (draft.screenMode === 'custom' && !sizeValid) {
+      setParams({ bagian: 'layar' }, { replace: true });
+      toast.error(`Lebar dan tinggi layar harus angka bulat ${MIN_SCREEN} sampai ${MAX_SCREEN}.`, { title: 'Ukuran layar belum benar' });
       return;
     }
     const next = {
-      ...settings,
-      spinDuration: Math.max(1, settings.spinDuration || DEFAULT_SETTINGS.spinDuration),
-      screenWidth: isValidScreenSide(settings.screenWidth) ? settings.screenWidth : savedSettings.screenWidth,
-      screenHeight: isValidScreenSide(settings.screenHeight) ? settings.screenHeight : savedSettings.screenHeight,
+      ...draft,
+      spinDuration: Math.max(1, Number(draft.spinDuration) || DEFAULT_SETTINGS.spinDuration),
+      screenWidth: isValidScreenSide(draft.screenWidth) ? draft.screenWidth : saved.screenWidth,
+      screenHeight: isValidScreenSide(draft.screenHeight) ? draft.screenHeight : saved.screenHeight,
     };
-    try {
-      // Write once up front so a full localStorage surfaces here instead of being lost silently.
-      window.localStorage.setItem('spin_settings', JSON.stringify(next));
-    } catch (error) {
-      console.error(error);
-      toast.error('Penyimpanan browser penuh. Kurangi jumlah atau ukuran gambar hadiah, lalu simpan lagi.', { title: 'Gagal menyimpan' });
-      return;
-    }
-    setSavedSettings(next);
-    pruneMedia([next.backgroundUrl, next.logoUrl]).catch(console.error);
-    toast.success('Pengaturan berhasil disimpan!');
+    if (!setSaved(next)) return; // the storage error is reported globally
+    if (name.trim()) renameEvent(currentEvent.id, name.trim());
+    setEdits({});
+    cleanUpMedia();
+    toast.success('Pengaturan disimpan');
   };
 
-  const handleUpload = async (field, file) => {
+  const discard = () => {
+    setEdits({});
+    setName(currentEvent.name);
+  };
+
+  const upload = async (field, file) => {
     const isVideo = file.type.startsWith('video/');
-    const allowed = file.type.startsWith('image/') || (field === 'backgroundUrl' && isVideo);
-    if (!allowed) {
-      toast.error(field === 'logoUrl' ? 'Logo harus berupa file gambar.' : 'File harus berupa gambar atau video.');
+    if (!file.type.startsWith('image/') && !(field === 'backgroundUrl' && isVideo)) {
+      toast.error(field === 'logoUrl' ? 'Logo harus berupa gambar.' : 'File harus berupa gambar atau video.');
       return;
     }
     const limit = isVideo ? MAX_VIDEO : MAX_IMAGE;
     if (file.size > limit) {
-      toast.error(`Ukuran file ${(file.size / MB).toFixed(1)} MB. Maksimal ${limit / MB} MB untuk ${isVideo ? 'video' : 'gambar'}.`, { title: 'File terlalu besar' });
+      toast.error(`Ukurannya ${(file.size / MB).toFixed(1)} MB, maksimal ${limit / MB} MB untuk ${isVideo ? 'video' : 'gambar'}.`, { title: 'File terlalu besar' });
       return;
     }
     setBusy(field);
     try {
       await checkPlayable(file);
-      update({ [field]: await saveMedia(file) });
+      const ref = await saveMedia(file);
+      update({
+        [field]: ref,
+        ...(field === 'backgroundUrl' && !draft.backgroundUrl && { overlayOpacity: Math.max(UPLOAD_VEIL, draft.overlayOpacity) }),
+      });
     } catch (error) {
       console.error(error);
       if (error.message === 'unsupported') {
-        toast.error('Browser tidak bisa menampilkan file ini. Gunakan JPG, PNG, WEBP, MP4 (H.264), atau WEBM.', { title: 'Format tidak didukung' });
+        toast.error('Gunakan JPG, PNG, WEBP, MP4 (H.264), atau WEBM.', { title: 'File tidak bisa ditampilkan' });
       } else {
-        toast.error('File tidak bisa disimpan di browser ini. Pastikan ruang disk cukup dan tidak memakai mode penyamaran.', { title: 'Upload gagal' });
+        toast.error('Pastikan ruang disk cukup dan browser tidak dalam mode penyamaran.', { title: 'File tidak bisa disimpan' });
       }
     } finally {
       setBusy('');
@@ -160,189 +339,55 @@ const Settings = () => {
   };
 
   // While a size is being typed it can be briefly invalid; keep previewing the last saved one.
-  const previewSettings = sizeValid ? settings : { ...settings, screenWidth: savedSettings.screenWidth, screenHeight: savedSettings.screenHeight };
+  const previewSettings = sizeValid ? draft : { ...draft, screenWidth: saved.screenWidth, screenHeight: saved.screenHeight };
 
   return (
-    <div>
-      <div className="glass-card">
-        <h2 style={{ marginBottom: 20 }}>Pengaturan Undian</h2>
-        <div className="settings-two">
-          <div className="form-group">
-            <label className="form-label">Judul Undian</label>
-            <input type="text" name="title" value={settings.title} onChange={handleChange} className="form-input" placeholder="Contoh: UNDIAN DOORPRIZE" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Sesi Aktif</label>
-            <input type="text" name="activeSession" value={settings.activeSession} onChange={handleChange} className="form-input" placeholder="Contoh: Sesi 1" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Durasi Acak (Detik)</label>
-            <input type="number" name="spinDuration" value={settings.spinDuration} onChange={handleChange} className="form-input" min="1" />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Validasi Pemenang Duplikat</label>
-            <div className="toggle-row" onClick={() => update({ allowDuplicate: !settings.allowDuplicate })}>
-              <div className={`toggle-switch ${settings.allowDuplicate ? 'active' : ''}`}><div className="toggle-knob" /></div>
-              <span style={{ fontSize: 14 }}>{settings.allowDuplicate ? 'Boleh menang lebih dari 1x' : 'Hanya boleh menang 1x'}</span>
-            </div>
-            <small className="settings-hint">
-              {settings.allowDuplicate
-                ? 'Peserta yang sudah menang bisa menang lagi di hadiah lain.'
-                : 'Peserta yang sudah menang otomatis dikeluarkan dari undian berikutnya.'}
-            </small>
-          </div>
-        </div>
-      </div>
+    <>
+      <header className="page-head">
+        <h1>Pengaturan</h1>
+        <p>Perubahan terlihat di contoh, dan dipakai di layar undian setelah disimpan.</p>
+      </header>
 
-      <div className="glass-card" style={{ marginTop: 24 }}>
-        <h2 style={{ marginBottom: 20 }}>Tampilan Layar Undian</h2>
-        <div className="display-grid">
-          <div>
-            <section className="settings-section">
-              <h3 className="settings-section-title"><Monitor size={18} /> Ukuran Layar</h3>
-              <div className="preset-grid">
-                <button type="button" className={`preset-btn ${!custom ? 'active' : ''}`} onClick={() => update({ screenMode: 'auto' })}>
-                  <PresetShape width={16} height={10} />
-                  <span><span className="preset-label">Otomatis</span><span className="preset-size">Ikuti layar</span></span>
-                </button>
-                {SCREEN_PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    type="button"
-                    className={`preset-btn ${custom && settings.screenWidth === p.width && settings.screenHeight === p.height ? 'active' : ''}`}
-                    onClick={() => update({ screenMode: 'custom', screenWidth: p.width, screenHeight: p.height })}
-                  >
-                    <PresetShape width={p.width} height={p.height} />
-                    <span><span className="preset-label">{p.label}</span><span className="preset-size">{p.width} × {p.height}</span></span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="size-inputs">
-                <div>
-                  <label className="form-label" htmlFor="screenWidth">Lebar (piksel)</label>
-                  <input id="screenWidth" type="number" name="screenWidth" value={settings.screenWidth} onChange={handleSize} min={MIN_SCREEN} max={MAX_SCREEN} className="form-input" />
-                </div>
-                <span>×</span>
-                <div>
-                  <label className="form-label" htmlFor="screenHeight">Tinggi (piksel)</label>
-                  <input id="screenHeight" type="number" name="screenHeight" value={settings.screenHeight} onChange={handleSize} min={MIN_SCREEN} max={MAX_SCREEN} className="form-input" />
-                </div>
-              </div>
-              {custom && !sizeValid && (
-                <small className="settings-hint" style={{ color: 'var(--danger)' }}>Isi angka bulat {MIN_SCREEN} sampai {MAX_SCREEN}.</small>
-              )}
-
-              {custom ? (
-                <div style={{ marginTop: 14 }}>
-                  <span className="form-label">Penempatan di monitor</span>
-                  <Segmented
-                    value={settings.screenFit}
-                    onChange={(screenFit) => update({ screenFit })}
-                    options={[{ value: 'fit', label: 'Skala otomatis' }, { value: 'native', label: 'Piksel asli 1:1' }]}
-                  />
-                  <small className="settings-hint">
-                    {settings.screenFit === 'native'
-                      ? 'Ditampilkan sesuai jumlah piksel, mulai dari pojok kiri atas. Untuk videotron yang mengambil sebagian area monitor. Tekan F11 di halaman undian.'
-                      : 'Diperbesar atau diperkecil sampai pas di monitor, rasionya tetap.'}
-                  </small>
-                </div>
-              ) : (
-                <small className="settings-hint">Tampilan mengikuti ukuran monitor, proyektor, atau HP yang membuka halaman undian.</small>
-              )}
-            </section>
-
-            <section className="settings-section">
-              <h3 className="settings-section-title"><ImageIcon size={18} /> Background</h3>
-              <UploadBox
-                accept="image/*,video/*"
-                busy={busy === 'backgroundUrl'}
-                title={settings.backgroundUrl ? 'Ganti background' : 'Upload background'}
-                hint={`Klik atau seret file ke sini. Gambar maks. ${MAX_IMAGE / MB} MB, video maks. ${MAX_VIDEO / MB} MB.`}
-                onFile={(file) => handleUpload('backgroundUrl', file)}
-              />
-              {settings.backgroundUrl && (
-                <button type="button" className="btn btn-danger btn-sm" style={{ width: '100%', marginTop: 10 }} onClick={() => update({ backgroundUrl: '' })}>
-                  <Trash2 size={15} /> Pakai background bawaan
-                </button>
-              )}
-              <div style={{ marginTop: 16 }}>
-                <span className="form-label">Cara mengisi layar</span>
-                <Segmented value={settings.backgroundFit} onChange={(backgroundFit) => update({ backgroundFit })} options={FIT_OPTIONS} />
-                <small className="settings-hint">{FIT_HINTS[settings.backgroundFit]}</small>
-              </div>
-              {settings.backgroundFit !== 'fill' && (
-                <div style={{ marginTop: 16 }}>
-                  <span className="form-label">Posisi</span>
-                  <Segmented value={settings.backgroundPosition} onChange={(backgroundPosition) => update({ backgroundPosition })} options={POSITION_OPTIONS} />
-                </div>
-              )}
-              <div className="settings-two" style={{ marginTop: 16 }}>
-                <div>
-                  <label className="form-label" htmlFor="overlayOpacity">Gelapkan</label>
-                  <div className="range-row">
-                    <input id="overlayOpacity" type="range" name="overlayOpacity" value={settings.overlayOpacity} onChange={handleChange} min="0" max="0.9" step="0.05" />
-                    <span>{Math.round(settings.overlayOpacity * 100)}%</span>
-                  </div>
-                </div>
-                <div>
-                  <label className="form-label" htmlFor="backgroundBlur">Buramkan</label>
-                  <div className="range-row">
-                    <input id="backgroundBlur" type="range" name="backgroundBlur" value={settings.backgroundBlur} onChange={handleChange} min="0" max="20" step="1" />
-                    <span>{settings.backgroundBlur}</span>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="settings-section">
-              <h3 className="settings-section-title"><BadgeCheck size={18} /> Logo</h3>
-              <UploadBox
-                accept="image/*"
-                busy={busy === 'logoUrl'}
-                title={settings.logoUrl && settings.logoUrl !== 'none' ? 'Ganti logo' : 'Upload logo'}
-                hint="PNG transparan paling bagus hasilnya."
-                onFile={(file) => handleUpload('logoUrl', file)}
-              />
-              <div className="settings-two" style={{ marginTop: 10 }}>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={settings.logoUrl === ''} style={{ opacity: settings.logoUrl === '' ? 0.5 : 1 }} onClick={() => update({ logoUrl: '' })}>Logo bawaan</button>
-                <button type="button" className="btn btn-secondary btn-sm" disabled={settings.logoUrl === 'none'} style={{ opacity: settings.logoUrl === 'none' ? 0.5 : 1 }} onClick={() => update({ logoUrl: 'none' })}>Tanpa logo</button>
-              </div>
-            </section>
-
-            <section className="settings-section">
-              <h3 className="settings-section-title"><LayoutGrid size={18} /> Kolom Pemenang</h3>
-              <Segmented
-                value={settings.gridColumns}
-                onChange={(gridColumns) => update({ gridColumns })}
-                options={[{ value: 0, label: 'Otomatis' }, ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: String(n) }))]}
-              />
-              <small className="settings-hint">Otomatis memilih jumlah kolom yang membuat nama tampil paling besar di ukuran layar ini.</small>
-            </section>
-
-            <section className="settings-section">
-              <h3 className="settings-section-title"><Palette size={18} /> Warna</h3>
-              <div className="settings-two">
-                {COLOR_FIELDS.map(([name, label, fallback]) => (
-                  <ColorInput key={name} name={name} label={label} value={settings[name] ?? fallback} fallback={fallback} onChange={handleChange} />
-                ))}
-              </div>
-            </section>
-          </div>
-
-          <div className="display-preview">
-            <h3 className="settings-section-title" style={{ margin: 0 }}><Eye size={18} /> Live Preview</h3>
-            <StagePreview settings={previewSettings} prizes={prizes} participants={participants} />
-            <div className="save-bar">
-              <span className={`save-bar-status ${dirty ? 'dirty' : ''}`}>{dirty ? 'Ada perubahan yang belum disimpan' : 'Semua perubahan tersimpan'}</span>
-              <button type="button" className="btn btn-primary" onClick={handleSave} disabled={Boolean(busy)}>
-                <Save size={18} /> Simpan Pengaturan
+      <div className="settings">
+        <div className="settings-form">
+          <div className="tabs" role="tablist" aria-label="Bagian pengaturan">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                id={`tab-${t.id}`}
+                aria-controls="panel-pengaturan"
+                aria-selected={tab === t.id}
+                onClick={() => setParams({ bagian: t.id }, { replace: true })}
+              >
+                {t.label}
               </button>
-            </div>
+            ))}
+          </div>
+          <div role="tabpanel" id="panel-pengaturan" aria-labelledby={`tab-${tab}`} className="tab-panel">
+            {tab === 'undian' && <DrawTab draft={draft} update={update} name={name} setName={setName} />}
+            {tab === 'layar' && <ScreenTab draft={draft} update={update} sizeValid={sizeValid} />}
+            {tab === 'tema' && <ThemeTab draft={draft} update={update} busy={busy} upload={upload} />}
           </div>
         </div>
+
+        <div className="settings-preview">
+          <StagePreview
+            settings={previewSettings}
+            prizes={prizes}
+            participants={participants}
+            defaultCount={getTemplate(currentEvent.template).sampleCount}
+          />
+        </div>
       </div>
-    </div>
+
+      <div className={`save-bar ${dirty ? 'is-dirty' : ''}`}>
+        <span>Ada perubahan yang belum disimpan</span>
+        <button type="button" className="btn" onClick={discard} disabled={!dirty}>Batalkan</button>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={!dirty || Boolean(busy)}>Simpan</button>
+      </div>
+    </>
   );
 };
 

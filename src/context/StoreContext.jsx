@@ -1,67 +1,89 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { normalizeSettings } from '../config/settings';
+import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { getTemplate } from '../config/templates';
+import { pruneMedia } from '../utils/mediaStore';
+import { EVENTS_KEY, keyFor, readStored, removeStored, useStored, writeStored } from './storage';
+import { migrateLegacyData } from './migrate';
+
+const ACTIVE_KEY = 'spin_active_event';
+const KINDS = ['participants', 'prizes', 'winners', 'settings'];
 
 const StoreContext = createContext();
 
-export const useStore = () => {
-  return useContext(StoreContext);
+export const useStore = () => useContext(StoreContext);
+
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export const eventData = (eventId, kind) => readStored(keyFor(eventId, kind), kind);
+
+// Removes uploaded files that no event refers to anymore.
+const cleanUpMedia = () => {
+  const refs = readStored(EVENTS_KEY, 'events').flatMap(({ id }) => {
+    const { backgroundUrl, logoUrl } = eventData(id, 'settings');
+    return [backgroundUrl, logoUrl, ...eventData(id, 'prizes').map((p) => p.image)];
+  });
+  pruneMedia(refs).catch(console.error);
 };
 
-const identity = (value) => value;
+migrateLegacyData();
 
-// Hook for localStorage. `normalize` runs on everything read back from storage.
-function useLocalStorage(key, initialValue, normalize = identity) {
-  const [value, setValue] = useState(() => {
-    try {
-      const item = window.localStorage.getItem(key);
-      return normalize(item ? JSON.parse(item) : initialValue);
-    } catch (error) {
-      console.error(error);
-      return normalize(initialValue);
-    }
-  });
+// `eventId` pins the provider to one event (the spin screen); without it, the event last opened
+// in this browser is used. Each tab keeps its own choice.
+export const StoreProvider = ({ eventId, children }) => {
+  const [events, setEvents] = useStored(EVENTS_KEY, 'events');
+  const [chosenId, setChosenId] = useState(() => window.localStorage.getItem(ACTIVE_KEY));
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch (error) {
-      console.error(error);
-    }
-  }, [key, value]);
+  const currentEvent = events.find((e) => e.id === (eventId ?? chosenId)) || null;
+  const id = currentEvent?.id;
 
-  useEffect(() => {
-    const handleStorageChange = (e) => {
-      if (e.key === key && e.newValue !== null) {
-        try {
-          setValue(normalize(JSON.parse(e.newValue)));
-        } catch (error) {
-          console.error(error);
-        }
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [key, normalize]);
+  const [participants, setParticipants] = useStored(id && keyFor(id, 'participants'), 'participants');
+  const [prizes, setPrizes] = useStored(id && keyFor(id, 'prizes'), 'prizes');
+  const [winners, setWinners] = useStored(id && keyFor(id, 'winners'), 'winners');
+  const [settings, setSettings] = useStored(id && keyFor(id, 'settings'), 'settings');
 
-  return [value, setValue];
-}
+  const selectEvent = useCallback((nextId) => {
+    window.localStorage.setItem(ACTIVE_KEY, nextId);
+    setChosenId(nextId);
+  }, []);
 
-export const StoreProvider = ({ children }) => {
-  const [participants, setParticipants] = useLocalStorage('spin_participants', []);
-  const [prizes, setPrizes] = useLocalStorage('spin_prizes', []);
-  const [winners, setWinners] = useLocalStorage('spin_winners', []);
-  const [settings, setSettings] = useLocalStorage('spin_settings', null, normalizeSettings);
+  const addEvent = useCallback((event, data) => {
+    const created = { ...event, id: newId(), createdAt: new Date().toISOString() };
+    for (const [kind, value] of Object.entries(data)) writeStored(keyFor(created.id, kind), value);
+    setEvents((prev) => [...prev, created]);
+    return created;
+  }, [setEvents]);
 
-  const value = {
+  const createEvent = useCallback((templateId, name) => {
+    const created = addEvent({ name, template: templateId }, { settings: getTemplate(templateId).settings });
+    selectEvent(created.id);
+    return created;
+  }, [addEvent, selectEvent]);
+
+  // Copies the setup only. Participants and winners belong to one particular day.
+  const duplicateEvent = useCallback((event, name) => addEvent(
+    { name, template: event.template },
+    { settings: eventData(event.id, 'settings'), prizes: eventData(event.id, 'prizes') },
+  ), [addEvent]);
+
+  const renameEvent = useCallback((targetId, name) => {
+    setEvents((prev) => prev.map((e) => (e.id === targetId ? { ...e, name } : e)));
+  }, [setEvents]);
+
+  const deleteEvent = useCallback((targetId) => {
+    setEvents((prev) => prev.filter((e) => e.id !== targetId));
+    for (const kind of KINDS) removeStored(keyFor(targetId, kind));
+    cleanUpMedia();
+  }, [setEvents]);
+
+  const value = useMemo(() => ({
+    events, currentEvent, selectEvent, createEvent, duplicateEvent, renameEvent, deleteEvent, cleanUpMedia,
     participants, setParticipants,
     prizes, setPrizes,
     winners, setWinners,
-    settings, setSettings
-  };
+    settings, setSettings,
+  }), [
+    events, currentEvent, selectEvent, createEvent, duplicateEvent, renameEvent, deleteEvent,
+    participants, setParticipants, prizes, setPrizes, winners, setWinners, settings, setSettings,
+  ]);
 
-  return (
-    <StoreContext.Provider value={value}>
-      {children}
-    </StoreContext.Provider>
-  );
+  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 };

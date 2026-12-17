@@ -1,124 +1,187 @@
 import React, { useState } from 'react';
+import { Gift, ImagePlus, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { Plus, Trash2, Edit, Gift, Image } from 'lucide-react';
 import { useToast } from '../../components/Toast';
+import { Field } from '../../components/controls';
+import Modal from '../../components/Modal';
 import EmptyState from '../../components/EmptyState';
+import StoredImage from '../../components/StoredImage';
+import { saveMedia } from '../../utils/mediaStore';
+import { quotaOf } from '../../utils/rounds';
 
-const Prizes = () => {
-  const { prizes, setPrizes } = useStore();
-  const { toast, confirm } = useToast();
-  const [isEditing, setIsEditing] = useState(false);
-  const [currentPrize, setCurrentPrize] = useState({ id: null, name: '', quota: 1, session: 'Sesi 1', image: '' });
+const MAX_SIDE = 1000;
 
-  const handleImageUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      // Periksa ukuran file, jika > 5MB beri peringatan
-      if (file.size > 5 * 1024 * 1024) {
-        toast.warning('Ukuran file terlalu besar. Kompresi mungkin membutuhkan waktu.');
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const img = new window.Image();
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 800;
-          const MAX_HEIGHT = 800;
-          let width = img.width;
-          let height = img.height;
+// Photos are scaled down; formats that can be transparent stay PNG so the prize can float on the
+// background instead of sitting in a box.
+const shrinkImage = async (file) => {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  const type = /png|webp|gif/i.test(file.type) ? 'image/png' : 'image/jpeg';
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('toBlob'))), type, 0.85);
+  });
+};
 
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
+const PrizeDialog = ({ prize, sessions, together, onSave, onClose }) => {
+  const [draft, setDraft] = useState(prize);
+  const [busy, setBusy] = useState(false);
+  const [imageError, setImageError] = useState('');
+  const update = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
 
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
-
-          // PNG/WEBP/GIF can carry transparency — keep it as PNG so the intro showcase
-          // shows the prize floating on the spin background instead of a solid box.
-          // JPEG never has transparency, so it's fine to keep compressing those.
-          const preserveTransparency = /png|webp|gif/i.test(file.type);
-          const dataUrl = preserveTransparency
-            ? canvas.toDataURL('image/png')
-            : canvas.toDataURL('image/jpeg', 0.7); // Kompresi ke jpeg 70%
-          setCurrentPrize(prev => ({ ...prev, image: dataUrl }));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
+  const pickImage = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    setImageError('');
+    try {
+      update({ image: await saveMedia(await shrinkImage(file)) });
+    } catch (error) {
+      console.error(error);
+      setImageError('Gambar tidak bisa dibuka. Gunakan JPG, PNG, atau WEBP.');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleSave = () => {
-    if (!currentPrize.name) { toast.warning('Nama hadiah harus diisi'); return; }
-    if (currentPrize.id) {
-      setPrizes(prizes.map(p => p.id === currentPrize.id ? currentPrize : p));
-      toast.success(`Hadiah "${currentPrize.name}" diperbarui`);
-    } else {
-      setPrizes([...prizes, { ...currentPrize, id: Date.now() }]);
-      toast.success(`Hadiah "${currentPrize.name}" ditambahkan`);
-    }
-    setCurrentPrize({ id: null, name: '', quota: 1, session: 'Sesi 1', image: '' });
-    setIsEditing(false);
-  };
+  const quotaValid = Number.isInteger(Number(draft.quota)) && Number(draft.quota) >= 1;
+  const valid = draft.name.trim() && draft.session.trim() && quotaValid;
 
-  const handleDelete = async (prize) => {
-    const yes = await confirm({ title: 'Hapus Hadiah', message: `Hapus "${prize.name}"?`, type: 'danger', confirmText: 'Ya, Hapus' });
-    if (yes) { setPrizes(prizes.filter(p => p.id !== prize.id)); toast.success(`"${prize.name}" dihapus`); }
+  const submit = (e) => {
+    e.preventDefault();
+    if (valid && !busy) onSave({ ...draft, name: draft.name.trim(), session: draft.session.trim(), quota: Number(draft.quota) });
   };
 
   return (
-    <div className="glass-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
-        <h2>Manajemen Hadiah</h2>
-        {!isEditing && <button className="btn btn-primary" onClick={() => setIsEditing(true)}><Plus size={16} /> Tambah Hadiah</button>}
-      </div>
-
-      {isEditing && (
-        <div className="form-panel slide-down">
-          <h3 style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}><Gift size={18} /> {currentPrize.id ? 'Edit' : 'Tambah'} Hadiah</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <div className="form-group"><label className="form-label">Nama Hadiah</label><input type="text" className="form-input" value={currentPrize.name} onChange={e => setCurrentPrize({ ...currentPrize, name: e.target.value })} placeholder="Smart TV 55 inch" /></div>
-            <div className="form-group"><label className="form-label">Kuota Pemenang</label><input type="number" className="form-input" min="1" value={currentPrize.quota} onChange={e => setCurrentPrize({ ...currentPrize, quota: Number(e.target.value) })} /></div>
-            <div className="form-group"><label className="form-label">Alokasi Sesi</label><input type="text" className="form-input" value={currentPrize.session} onChange={e => setCurrentPrize({ ...currentPrize, session: e.target.value })} /></div>
-            <div className="form-group"><label className="form-label">Gambar (Opsional)</label><input type="file" accept="image/*" className="form-input" onChange={handleImageUpload} /></div>
-          </div>
-          <div style={{ display: 'flex', gap: 12, marginTop: 16 }}>
-            <button className="btn btn-primary" onClick={handleSave}>Simpan</button>
-            <button className="btn btn-secondary" onClick={() => { setIsEditing(false); setCurrentPrize({ id: null, name: '', quota: 1, session: 'Sesi 1', image: '' }); }}>Batal</button>
-          </div>
+    <Modal title={prize.id ? 'Ubah hadiah' : 'Tambah hadiah'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field label="Nama hadiah">
+          {(props) => <input {...props} type="text" autoFocus value={draft.name} onChange={(e) => update({ name: e.target.value })} placeholder="Contoh: Sepeda Motor" />}
+        </Field>
+        <div className="form-grid">
+          <Field label="Jumlah pemenang" error={draft.quota !== '' && !quotaValid ? 'Isi angka bulat, minimal 1.' : ''}>
+            {(props) => <input {...props} type="number" inputMode="numeric" min="1" step="1" value={draft.quota} onChange={(e) => update({ quota: e.target.value })} />}
+          </Field>
+          <Field label="Sesi" hint={together ? 'Hadiah dengan sesi yang sama diundi sekaligus.' : 'Untuk mengelompokkan hadiah.'}>
+            {(props) => (
+              <>
+                <input {...props} type="text" list="daftar-sesi" value={draft.session} onChange={(e) => update({ session: e.target.value })} />
+                <datalist id="daftar-sesi">{sessions.map((s) => <option key={s} value={s} />)}</datalist>
+              </>
+            )}
+          </Field>
         </div>
+
+        <div className={`field ${imageError ? 'has-error' : ''}`}>
+          <span className="field-label">Gambar (boleh kosong)</span>
+          <div className="image-row">
+            <div className="thumb thumb-lg"><StoredImage src={draft.image} fallback={<Gift size={24} />} /></div>
+            <label className="btn">
+              {busy ? <Loader2 size={16} className="spin" /> : <ImagePlus size={16} />} {draft.image ? 'Ganti gambar' : 'Pilih gambar'}
+              <input type="file" accept="image/*" disabled={busy} onChange={(e) => { pickImage(e.target.files[0]); e.target.value = ''; }} />
+            </label>
+            {draft.image && <button type="button" className="btn btn-link" onClick={() => update({ image: '' })}>Hapus gambar</button>}
+          </div>
+          {imageError && <small className="field-note">{imageError}</small>}
+        </div>
+
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Batal</button>
+          <button type="submit" className="btn btn-primary" disabled={!valid || busy}>Simpan hadiah</button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const Prizes = () => {
+  const { prizes, setPrizes, winners, settings, cleanUpMedia } = useStore();
+  const { toast, confirm } = useToast();
+  const [editing, setEditing] = useState(null);
+
+  const together = settings.drawMode === 'session';
+  const sessions = [...new Set(prizes.map((p) => p.session))];
+  const total = prizes.reduce((sum, p) => sum + quotaOf(p), 0);
+
+  const addNew = () => setEditing({ name: '', quota: 1, session: prizes.at(-1)?.session || 'Sesi 1', image: '' });
+
+  const save = (prize) => {
+    if (prize.id) setPrizes((prev) => prev.map((p) => (p.id === prize.id ? prize : p)));
+    else setPrizes((prev) => [...prev, { ...prize, id: Date.now() }]);
+    cleanUpMedia();
+    setEditing(null);
+  };
+
+  const remove = async (prize) => {
+    const won = winners.filter((w) => w.prizeId === prize.id).length;
+    const yes = await confirm({
+      title: `Hapus "${prize.name}"?`,
+      message: won > 0 ? `Hadiah ini sudah punya ${won} pemenang. Catatan pemenangnya tetap ada di halaman Pemenang.` : 'Hadiah ini belum diundi.',
+      type: 'danger',
+      confirmText: 'Hapus hadiah',
+    });
+    if (yes) {
+      setPrizes((prev) => prev.filter((p) => p.id !== prize.id));
+      cleanUpMedia();
+      toast.success(`"${prize.name}" dihapus`);
+    }
+  };
+
+  return (
+    <>
+      <header className="page-head page-head-action">
+        <div>
+          <h1>Hadiah</h1>
+          <p>{prizes.length > 0 ? `${prizes.length} hadiah untuk ${total} pemenang.` : 'Apa yang diundi dan untuk berapa orang.'}</p>
+        </div>
+        {prizes.length > 0 && <button type="button" className="btn btn-primary" onClick={addNew}><Plus size={18} /> Tambah hadiah</button>}
+      </header>
+
+      {together && (
+        <p className="note">
+          Di acara ini semua hadiah dalam satu sesi keluar <strong>sekaligus dalam satu putaran</strong>.
+          Hadiahnya sama untuk semua? Cukup isi satu hadiah dengan jumlah pemenang 10 sampai 20.
+          Hadiahnya berbeda? Tambahkan satu per satu di sesi yang sama.
+        </p>
       )}
 
-      <div className="table-container">
-        <table>
-          <thead><tr><th>Gambar</th><th>Nama Hadiah</th><th>Sesi</th><th>Kuota</th><th>Aksi</th></tr></thead>
-          <tbody>
-            {prizes.length === 0 ? (
-              <tr><td colSpan="5"><EmptyState type="prizes" title="Belum ada hadiah" message="Tambahkan hadiah untuk diundi." /></td></tr>
-            ) : prizes.map((prize, idx) => (
-              <tr key={prize.id} className="table-row-animate" style={{ animationDelay: `${idx * 30}ms` }}>
-                <td>{prize.image ? <img src={prize.image} alt={prize.name} className="table-img" /> : <div className="table-img-placeholder"><Gift size={16} /></div>}</td>
-                <td><strong>{prize.name}</strong></td>
-                <td><span className="session-badge">{prize.session}</span></td>
-                <td><span className="quota-badge">{prize.quota} orang</span></td>
-                <td><div style={{ display: 'flex', gap: 8 }}><button className="btn btn-secondary btn-icon" onClick={() => { setCurrentPrize(prize); setIsEditing(true); }}><Edit size={16} /></button><button className="btn btn-danger btn-icon" onClick={() => handleDelete(prize)}><Trash2 size={16} /></button></div></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      {prizes.length === 0 ? (
+        <EmptyState
+          title="Belum ada hadiah"
+          message="Hadiah diundi sesuai urutan Anda menambahkannya."
+          action={<button type="button" className="btn btn-primary" onClick={addNew}><Plus size={18} /> Tambah hadiah</button>}
+        />
+      ) : sessions.map((session) => {
+        const group = prizes.filter((p) => p.session === session);
+        return (
+          <section key={session} className="section">
+            <h2>{session} <small>{group.reduce((sum, p) => sum + quotaOf(p), 0)} pemenang</small></h2>
+            <ul className="prize-list">
+              {group.map((prize) => {
+                const won = winners.filter((w) => w.prizeId === prize.id).length;
+                return (
+                  <li key={prize.id}>
+                    <div className="thumb"><StoredImage src={prize.image} fallback={<Gift size={20} />} /></div>
+                    <span className="list-main">
+                      <strong>{prize.name}</strong>
+                      <small>{quotaOf(prize)} pemenang{won > 0 && `, ${won} sudah diundi`}</small>
+                    </span>
+                    <div className="row-actions">
+                      <button type="button" className="btn btn-icon" onClick={() => setEditing(prize)} aria-label={`Ubah ${prize.name}`} title="Ubah"><Pencil size={18} /></button>
+                      <button type="button" className="btn btn-icon" onClick={() => remove(prize)} aria-label={`Hapus ${prize.name}`} title="Hapus"><Trash2 size={18} /></button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+
+      {editing && <PrizeDialog prize={editing} sessions={sessions} together={together} onSave={save} onClose={() => setEditing(null)} />}
+    </>
   );
 };
 

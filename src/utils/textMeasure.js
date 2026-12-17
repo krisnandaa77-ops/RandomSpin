@@ -46,13 +46,14 @@ export const lineWidths = (text, fontKey, letterSpacing = 0) => {
   return widths;
 };
 
-// Widest requirement across all participants, so the size stays put while names are cycling.
+// Widest requirement across all entries ({ name, bibNumber, label }), so the size stays put while
+// names are cycling.
 export const measureEntries = (entries) => {
-  const result = { bib: 0, name: [0, 0, 0] };
-  for (const entry of entries) {
-    if (!entry || typeof entry !== 'object') continue;
-    if (entry.bibNumber) result.bib = Math.max(result.bib, lineWidths(entry.bibNumber, 'bib', 0.02)[0]);
-    lineWidths(entry.name || '', 'name').forEach((w, i) => { result.name[i] = Math.max(result.name[i], w); });
+  const result = { bib: 0, name: [0, 0, 0], label: 0 };
+  for (const { name, bibNumber, label } of entries) {
+    if (bibNumber) result.bib = Math.max(result.bib, lineWidths(bibNumber, 'bib', 0.02)[0]);
+    if (name) lineWidths(name, 'name').forEach((w, i) => { result.name[i] = Math.max(result.name[i], w); });
+    if (label) result.label = Math.max(result.label, lineWidths(label, 'name')[0]);
   }
   return result;
 };

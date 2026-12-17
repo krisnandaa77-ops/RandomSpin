@@ -34,20 +34,23 @@ const run = async (mode, action) => {
   });
 };
 
+const fresh = new Set(); // uploaded since this page was loaded, possibly not saved to an event yet
+
 export const saveMedia = async (file) => {
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await run('readwrite', (store) => store.put({ blob: file, type: file.type, name: file.name }, id));
+  fresh.add(id);
   // Ask the browser not to evict the files when disk space runs low.
   navigator.storage?.persist?.().catch(() => {});
   return PREFIX + id;
 };
 
-// Deletes every stored file that isn't in `refs` (replaced uploads, abandoned drafts).
+// Deletes stored files that aren't in `refs` (replaced uploads, drafts abandoned earlier).
 export const pruneMedia = async (refs) => {
   const keep = new Set(refs.filter(isMediaRef).map((ref) => ref.slice(PREFIX.length)));
   const ids = await run('readonly', (store) => store.getAllKeys());
   for (const id of ids) {
-    if (!keep.has(id)) await run('readwrite', (store) => store.delete(id));
+    if (!keep.has(id) && !fresh.has(id)) await run('readwrite', (store) => store.delete(id));
   }
 };
 

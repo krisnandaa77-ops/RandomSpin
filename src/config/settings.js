@@ -1,12 +1,17 @@
-// Default settings + helpers shared by the store, the admin page and the spin stage.
+// Per-event settings: defaults, validation and conversion of older saves.
 
 export const DEFAULT_SETTINGS = {
-  activeSession: 'Sesi 1',
-  spinDuration: 5,
-  columns: 1, // legacy field, superseded by gridColumns
-  gridColumns: 0, // 0 = automatic
   title: 'UNDIAN DOORPRIZE',
+  spinDuration: 5,
   allowDuplicate: false,
+
+  useBib: false, // participants have a BIB number next to their name
+  drawMode: 'prize', // 'prize' = one spin per prize | 'session' = all prizes of a session in one spin
+
+  theme: 'plain', // see config/stageThemes.js
+  progressStyle: 'bar', // 'bar' | 'runner'
+  numbered: false, // show 1, 2, 3... in front of the winners
+  gridColumns: 0, // 0 = automatic
 
   // Screen: 'auto' follows the browser window, 'custom' uses screenWidth x screenHeight.
   screenMode: 'auto',
@@ -14,21 +19,22 @@ export const DEFAULT_SETTINGS = {
   screenHeight: 1080,
   screenFit: 'fit', // 'fit' = scale to the window | 'native' = 1:1 pixels from the top-left corner
 
-  // Media: '' = built-in default, 'idb:<id>' = uploaded file, or a data:/http URL (older saves).
+  // Media: '' = the theme's own, 'idb:<id>' = uploaded file, or a data:/http URL (older saves).
   backgroundUrl: '',
   backgroundFit: 'cover', // 'cover' | 'contain' | 'fill'
   backgroundPosition: 'center',
-  backgroundBlur: 8,
-  overlayOpacity: 0.4,
+  backgroundBlur: 0,
+  overlayOpacity: 0,
   logoUrl: '', // additionally 'none' = no logo
 
-  titleColor: '#ffffff',
-  slotBg: 'rgba(30, 41, 59, 0.8)',
-  slotBorder: 'rgba(255, 255, 255, 0.2)',
-  slotText: '#ffffff',
-  btnColor: '#10b981',
-  prizeTextColor: '#ffffff',
-  spinShadowColor: '#000000',
+  // Colours: '' = follow the theme.
+  titleColor: '',
+  prizeTextColor: '',
+  slotText: '',
+  slotBg: '',
+  slotBorder: '',
+  spinShadowColor: '',
+  btnColor: '',
 };
 
 export const MIN_SCREEN = 64;
@@ -51,22 +57,35 @@ export const SCREEN_PRESETS = [
   { label: 'LED tiang', width: 512, height: 1024 },
 ];
 
-// Fills in missing fields and converts settings saved by older versions.
 export const normalizeSettings = (saved) => {
   const next = { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) };
-
-  if (next.screenMode === 'portrait') {
-    next.screenMode = 'custom';
-    next.screenWidth = 768;
-    next.screenHeight = 1024;
-  } else if (next.screenMode !== 'custom') {
-    next.screenMode = 'auto';
-  }
+  if (next.screenMode !== 'custom') next.screenMode = 'auto';
   if (!isValidScreenSide(next.screenWidth)) next.screenWidth = DEFAULT_SETTINGS.screenWidth;
   if (!isValidScreenSide(next.screenHeight)) next.screenHeight = DEFAULT_SETTINGS.screenHeight;
+  return next;
+};
 
-  // Earlier versions defaulted title/prize text to amber; untouched pickers get the white default.
-  if (next.titleColor === '#fbbf24') next.titleColor = '#ffffff';
-  if (next.prizeTextColor === '#fbbf24') next.prizeTextColor = '#ffffff';
+// Colours that used to be stored as explicit defaults, before '' meant "follow the theme".
+const LEGACY_COLORS = {
+  titleColor: ['#ffffff', '#fbbf24'],
+  prizeTextColor: ['#ffffff', '#fbbf24'],
+  slotText: ['#ffffff'],
+  slotBg: ['rgba(30, 41, 59, 0.8)'],
+  slotBorder: ['rgba(255, 255, 255, 0.2)'],
+  spinShadowColor: ['#000000'],
+  btnColor: ['#10b981'],
+};
+
+// Settings saved before events existed. They all belonged to the Merdeka Run look.
+export const convertLegacySettings = (saved) => {
+  const next = { overlayOpacity: 0.4, backgroundBlur: 8, ...saved };
+  if (next.screenMode === 'portrait') {
+    Object.assign(next, { screenMode: 'custom', screenWidth: 768, screenHeight: 1024 });
+  }
+  for (const [key, values] of Object.entries(LEGACY_COLORS)) {
+    if (values.includes(next[key])) next[key] = '';
+  }
+  delete next.columns;
+  delete next.activeSession;
   return next;
 };

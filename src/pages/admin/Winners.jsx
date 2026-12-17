@@ -1,103 +1,118 @@
 import React from 'react';
+import { Download, Printer, Trash2 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
-import { Download, Trash2, Trophy, Printer, Clock } from 'lucide-react';
 import { useToast } from '../../components/Toast';
 import EmptyState from '../../components/EmptyState';
 
+const dateTime = (timestamp) => new Date(timestamp).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const PRINT_STYLES = `
+  *{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif}
+  body{padding:40px}
+  header{margin-bottom:24px;border-bottom:2px solid #333;padding-bottom:12px}
+  h1{font-size:22px;margin-bottom:4px} p{color:#555;font-size:13px}
+  table{width:100%;border-collapse:collapse}
+  th,td{border:1px solid #ccc;padding:8px 12px;text-align:left;font-size:13px}
+  th{background:#f3f3f3} tr{break-inside:avoid}
+  footer{margin-top:64px;display:flex;justify-content:space-between}
+  footer div{width:220px;border-top:1px solid #333;padding-top:8px;text-align:center;font-size:13px}
+  @media print{body{padding:0}}`;
+
 const Winners = () => {
-  const { winners, setWinners } = useStore();
+  const { currentEvent, winners, setWinners, settings } = useStore();
   const { toast, confirm } = useToast();
 
-  const handleReset = async () => {
-    if (winners.length === 0) return;
+  const columns = [
+    { title: 'Sesi', value: (w) => w.session },
+    { title: 'Hadiah', value: (w) => w.prizeName },
+    ...(settings.useBib ? [{ title: 'BIB', value: (w) => w.bibNumber || '-' }] : []),
+    { title: 'Nama', value: (w) => w.name, main: true },
+    { title: 'Waktu', value: (w) => dateTime(w.timestamp) },
+  ];
+
+  const reset = async () => {
     const yes = await confirm({
-      title: 'Reset Pemenang',
-      message: `Hapus SEMUA (${winners.length}) data pemenang? Tindakan ini tidak bisa dibatalkan.`,
+      title: 'Hapus semua pemenang?',
+      message: `${winners.length} pemenang akan dihapus dan semua hadiah bisa diundi lagi dari awal. Unduh dulu datanya bila masih dibutuhkan.`,
       type: 'danger',
-      confirmText: 'Ya, Hapus Semua'
+      confirmText: 'Hapus semua',
     });
-    if (yes) { setWinners([]); toast.success('Data pemenang berhasil direset'); }
+    if (yes) setWinners([]);
   };
 
-  const handleExport = () => {
-    if (winners.length === 0) { toast.warning('Belum ada data pemenang untuk diexport.'); return; }
-    const headers = ['No', 'Sesi', 'Hadiah', 'No. BIB', 'Nama Pemenang', 'Waktu'];
-    const rows = winners.map((w, i) => [
-      i + 1,
-      `"${(w.session || '').replace(/"/g, '""')}"`,
-      `"${(w.prizeName || '').replace(/"/g, '""')}"`,
-      `"${(w.bibNumber || '').replace(/"/g, '""')}"`,
-      `"${(w.name || '').replace(/"/g, '""')}"`,
-      `"${new Date(w.timestamp).toLocaleString('id-ID')}"`
-    ]);
-    const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+  const download = () => {
+    const lines = [
+      ['No', ...columns.map((c) => c.title)],
+      ...winners.map((w, i) => [i + 1, ...columns.map((c) => c.value(w))]),
+    ].map((row) => row.map(csvCell).join(','));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv));
-    link.setAttribute('download', `Rekap_Pemenang_${new Date().toISOString().split('T')[0]}.csv`);
-    link.style.display = 'none';
-    document.body.appendChild(link); link.click(); document.body.removeChild(link);
-    toast.success('File CSV berhasil diunduh');
+    link.href = url;
+    link.download = `Pemenang ${currentEvent.name}.csv`.replace(/[\\/:*?"<>|]/g, '-');
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const handlePrint = () => {
-    if (winners.length === 0) { toast.warning('Tidak ada data untuk dicetak'); return; }
-    const printWindow = window.open('', '_blank');
-    const rows = winners.map((w, i) => `<tr><td>${i + 1}</td><td>${w.session}</td><td>${w.prizeName}</td><td>${w.bibNumber || '-'}</td><td><b>${w.name}</b></td><td>${new Date(w.timestamp).toLocaleString('id-ID')}</td></tr>`).join('');
-    printWindow.document.write(`<!DOCTYPE html><html><head><title>Rekap Pemenang</title><style>
-      *{margin:0;padding:0;box-sizing:border-box;font-family:Arial,sans-serif}
-      body{padding:40px}
-      .header{text-align:center;margin-bottom:32px;border-bottom:2px solid #333;padding-bottom:16px}
-      .header h1{font-size:24px;margin-bottom:4px} .header p{color:#666;font-size:14px}
-      table{width:100%;border-collapse:collapse;margin-top:20px}
-      th,td{border:1px solid #ddd;padding:10px 14px;text-align:left;font-size:13px}
-      th{background:#f5f5f5;font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:0.5px}
-      tr:nth-child(even){background:#fafafa}
-      .footer{margin-top:48px;display:flex;justify-content:space-between}
-      .footer div{text-align:center;min-width:200px}
-      .footer .line{border-top:1px solid #333;margin-top:60px;padding-top:8px;font-size:13px}
-      @media print{body{padding:20px}}
-    </style></head><body>
-    <div class="header"><h1>REKAP PEMENANG DOORPRIZE</h1><p>Dicetak: ${new Date().toLocaleString('id-ID')}</p></div>
-    <table><thead><tr><th>No</th><th>Sesi</th><th>Hadiah</th><th>No. BIB</th><th>Pemenang</th><th>Waktu</th></tr></thead><tbody>${rows}</tbody></table>
-    <p style="margin-top:16px;font-size:13px;color:#666">Total Pemenang: <b>${winners.length}</b></p>
-    <div class="footer"><div><div class="line">Panitia</div></div><div><div class="line">Penanggung Jawab</div></div></div>
-    </body></html>`);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => printWindow.print(), 500);
+  const print = () => {
+    const page = window.open('', '_blank');
+    if (!page) {
+      toast.error('Izinkan pop-up untuk situs ini, lalu coba lagi.', { title: 'Halaman cetak diblokir browser' });
+      return;
+    }
+    const head = ['No', ...columns.map((c) => c.title)].map((t) => `<th>${t}</th>`).join('');
+    const rows = winners.map((w, i) => `<tr><td>${i + 1}</td>${columns.map((c) => `<td>${escapeHtml(c.value(w))}</td>`).join('')}</tr>`).join('');
+    page.document.write(`<!DOCTYPE html><html lang="id"><head><title>Pemenang ${escapeHtml(currentEvent.name)}</title><style>${PRINT_STYLES}</style></head><body>
+      <header><h1>Daftar Pemenang ${escapeHtml(currentEvent.name)}</h1><p>${winners.length} pemenang. Dicetak ${dateTime(Date.now())}.</p></header>
+      <table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
+      <footer><div>Panitia</div><div>Penanggung Jawab</div></footer></body></html>`);
+    page.document.close();
+    page.focus();
+    setTimeout(() => page.print(), 300);
   };
 
   return (
-    <div className="glass-card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
-        <h2><Trophy size={22} style={{ verticalAlign: 'middle', marginRight: 8 }} />Rekap Pemenang ({winners.length})</h2>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <button className="btn btn-secondary" onClick={handlePrint}><Printer size={16} /> Print</button>
-          <button className="btn btn-secondary" onClick={handleExport}><Download size={16} /> Export CSV</button>
-          <button className="btn btn-danger" onClick={handleReset}><Trash2 size={16} /> Reset</button>
+    <>
+      <header className="page-head page-head-action">
+        <div>
+          <h1>Pemenang</h1>
+          <p>{winners.length > 0 ? `${winners.length} orang, tercatat otomatis setiap kali undian selesai.` : 'Tercatat otomatis setiap kali undian selesai.'}</p>
         </div>
-      </div>
+        {winners.length > 0 && (
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={print}><Printer size={16} /> Cetak</button>
+            <button type="button" className="btn btn-primary" onClick={download}><Download size={16} /> Unduh Excel (CSV)</button>
+          </div>
+        )}
+      </header>
 
-      <div className="table-container">
-        <table>
-          <thead><tr><th style={{ width: 60 }}>No</th><th>Sesi</th><th>Hadiah</th><th style={{ width: 100 }}>No. BIB</th><th>Pemenang</th><th>Waktu</th></tr></thead>
-          <tbody>
-            {winners.length === 0 ? (
-              <tr><td colSpan="6"><EmptyState type="winners" title="Belum ada pemenang" message="Pemenang akan tercatat di sini setelah undian dilakukan." /></td></tr>
-            ) : winners.map((w, idx) => (
-              <tr key={w.id} className="table-row-animate" style={{ animationDelay: `${idx * 30}ms` }}>
-                <td>{idx + 1}</td>
-                <td><span className="session-badge">{w.session}</span></td>
-                <td>{w.prizeName}</td>
-                <td>{w.bibNumber || '-'}</td>
-                <td><span className="winner-highlight">{w.name}</span></td>
-                <td className="time-cell"><Clock size={13} /> {new Date(w.timestamp).toLocaleString('id-ID')}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      {winners.length === 0 ? (
+        <EmptyState title="Belum ada pemenang" message="Buka layar undian untuk mulai mengundi." />
+      ) : (
+        <>
+          <div className="table-wrap">
+            <table className="table-winners">
+              <thead>
+                <tr><th className="col-no">No</th>{columns.map((c) => <th key={c.title}>{c.title}</th>)}</tr>
+              </thead>
+              <tbody>
+                {winners.map((w, i) => (
+                  <tr key={w.id}>
+                    <td className="col-no">{i + 1}</td>
+                    {columns.map((c) => <td key={c.title} data-label={c.title} className={c.main ? 'col-name' : ''}>{c.value(w)}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="more">
+            <span className="muted">Mau mengulang dari awal?</span>
+            <button type="button" className="btn" onClick={reset}><Trash2 size={16} /> Hapus semua pemenang</button>
+          </div>
+        </>
+      )}
+    </>
   );
 };
 

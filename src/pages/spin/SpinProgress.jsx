@@ -1,11 +1,11 @@
 import React from 'react';
 
-// Race-style progress: a runner going from the start flag to the finish flag.
-const RunnerProgress = ({ progress }) => {
+// Spin progress bar. variant 'runner' adds a runner going from the start flag to the finish flag.
+const SpinProgress = ({ progress, variant }) => {
   const percent = Math.min(100, Math.max(0, progress * 100));
   return (
     <div className="spin-progress">
-      <div className="spin-progress-track">
+      {variant === 'runner' && <div className="spin-progress-track">
         <svg className="spin-flag spin-flag-start" viewBox="0 0 20 26">
           <line x1="2" y1="2" x2="2" y2="25" stroke="#cbd5e1" strokeWidth="1.6" />
           <path d="M2 2 L17 6 L2 11 Z" fill="#ef4444" />
@@ -65,7 +65,7 @@ const RunnerProgress = ({ progress }) => {
             <rect x="9.5" y="8" width="3.75" height="3" fill="#111827" />
           </g>
         </svg>
-      </div>
+      </div>}
       <div className="spin-progress-row">
         <div className="spin-progress-bar">
           <div className="spin-progress-bar-fill" style={{ width: `${percent}%` }} />
@@ -76,4 +76,4 @@ const RunnerProgress = ({ progress }) => {
   );
 };
 
-export default RunnerProgress;
+export default SpinProgress;

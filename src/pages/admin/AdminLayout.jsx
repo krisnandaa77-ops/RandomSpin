@@ -1,104 +1,69 @@
-import React, { useState } from 'react';
-import { Outlet, NavLink, useLocation } from 'react-router-dom';
-import { Settings, Gift, Users, Trophy, PlayCircle, LayoutDashboard, Menu, X, LogOut } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Outlet, NavLink, Link } from 'react-router-dom';
+import { Settings, Gift, Users, Trophy, MonitorPlay, ListChecks, ChevronsUpDown, LogOut } from 'lucide-react';
 import PageTransition from '../../components/PageTransition';
+import { useStore } from '../../context/StoreContext';
+import { getTemplate } from '../../config/templates';
+import { getEventStatus } from '../../utils/eventStatus';
+import logo from '../../assets/logo-cw-dark.png';
 import { clearAuth } from './LoginGate';
 
-const BREADCRUMB_MAP = {
-  '/admin': 'Dashboard',
-  '/admin/dashboard': 'Dashboard',
-  '/admin/settings': 'Pengaturan',
-  '/admin/prizes': 'Hadiah',
-  '/admin/participants': 'Peserta',
-  '/admin/winners': 'Rekap Pemenang',
+const logout = () => {
+  clearAuth();
+  window.location.reload();
 };
 
 const AdminLayout = () => {
-  const location = useLocation();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const { currentEvent, participants, prizes, winners, settings } = useStore();
+  const status = useMemo(
+    () => getEventStatus({ participants, prizes, winners, settings }),
+    [participants, prizes, winners, settings],
+  );
 
-  const breadcrumb = BREADCRUMB_MAP[location.pathname] || 'Dashboard';
-
-  const handleLogout = () => {
-    clearAuth();
-    window.location.reload();
-  };
-
-  const navLinks = [
-    { to: '/admin/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+  const links = [
+    { to: '/admin/dashboard', icon: ListChecks, label: 'Ringkasan' },
+    { to: '/admin/participants', icon: Users, label: 'Peserta', count: participants.length, missing: !status.hasPeople },
+    { to: '/admin/prizes', icon: Gift, label: 'Hadiah', count: prizes.length, missing: !status.hasPrizes },
     { to: '/admin/settings', icon: Settings, label: 'Pengaturan' },
-    { to: '/admin/prizes', icon: Gift, label: 'Hadiah' },
-    { to: '/admin/participants', icon: Users, label: 'Peserta' },
-    { to: '/admin/winners', icon: Trophy, label: 'Rekap Pemenang' },
+    { to: '/admin/winners', icon: Trophy, label: 'Pemenang', count: winners.length },
   ];
 
   return (
-    <div className="admin-container">
-      {/* Mobile overlay */}
-      {mobileOpen && <div className="sidebar-overlay" onClick={() => setMobileOpen(false)} />}
+    <div className={`admin ${currentEvent ? '' : 'no-event'}`}>
+      <aside className="rail">
+        <Link to="/admin/events" className="rail-brand"><img src={logo} alt="Cellular World" /></Link>
 
-      <aside className={`admin-sidebar ${mobileOpen ? 'sidebar-open' : ''}`}>
-        <div className="sidebar-header">
-          <h2>Spin Random Winner</h2>
-          <span className="sidebar-version">Dashboard v2.0</span>
-          <button className="sidebar-close-btn" onClick={() => setMobileOpen(false)}>
-            <X size={20} />
-          </button>
-        </div>
-        <nav className="sidebar-nav">
-          {navLinks.map(({ to, icon: Icon, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              onClick={() => setMobileOpen(false)}
-            >
-              <Icon size={20} />
-              <span>{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-        <div style={{ padding: '16px 24px' }}>
-          <a href="/spin" target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ width: '100%', textDecoration: 'none' }}>
-            <PlayCircle size={20} />
-            Buka Undian
-          </a>
-        </div>
-        <div style={{ padding: '8px 24px 16px' }}>
-          <button className="btn btn-secondary btn-logout" onClick={handleLogout} style={{ width: '100%' }}>
-            <LogOut size={16} />
-            Keluar
-          </button>
-        </div>
-        <div className="sidebar-copyright">
-          © {new Date().getFullYear()} Powered by Inner Tech
-        </div>
+        {currentEvent && (
+          <>
+            <Link to="/admin/events" className="event-switch" title="Ganti acara">
+              <span>
+                <strong>{currentEvent.name}</strong>
+                <small>{getTemplate(currentEvent.template).name}</small>
+              </span>
+              <ChevronsUpDown size={16} />
+            </Link>
+
+            <nav className="rail-nav" aria-label="Menu acara">
+              {links.map(({ to, icon: Icon, label, count, missing }) => (
+                <NavLink key={to} to={to} className="rail-link">
+                  <Icon size={20} />
+                  <span className="rail-label">{label}</span>
+                  {missing ? <span className="rail-missing">Kosong</span> : count > 0 && <span className="rail-count">{count}</span>}
+                </NavLink>
+              ))}
+            </nav>
+
+            <a href={`/spin/${currentEvent.id}`} target="_blank" rel="noopener noreferrer" className="btn btn-primary rail-open">
+              <MonitorPlay size={18} /> <span>Buka layar undian</span>
+            </a>
+          </>
+        )}
+
+        <button type="button" className="btn btn-link rail-logout" onClick={logout}><LogOut size={16} /> <span>Keluar</span></button>
       </aside>
 
-      <main className="admin-content">
-        {/* Top bar */}
-        <div className="admin-topbar">
-          <div className="topbar-left">
-            <button className="hamburger-btn" onClick={() => setMobileOpen(true)}>
-              <Menu size={24} />
-            </button>
-            <div className="breadcrumb">
-              <span className="breadcrumb-root">Admin</span>
-              <span className="breadcrumb-separator">/</span>
-              <span className="breadcrumb-current">{breadcrumb}</span>
-            </div>
-          </div>
-          <div className="topbar-right">
-            <div className="topbar-badge">
-              <div className="topbar-dot" />
-              <span>Online</span>
-            </div>
-          </div>
-        </div>
-
-        <PageTransition>
-          <Outlet />
-        </PageTransition>
+      <main className="content">
+        <PageTransition><Outlet /></PageTransition>
       </main>
     </div>
   );

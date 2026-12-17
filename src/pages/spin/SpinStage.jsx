@@ -1,20 +1,17 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, ChevronLeft, Trophy, AlertTriangle, Gift, Sparkles, X } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Trophy, AlertTriangle, Gift, Check, Shuffle, SkipForward, X } from 'lucide-react';
 import { useMedia } from '../../hooks/useMedia';
 import { useElementSize } from '../../hooks/useElementSize';
 import { useFontsReady } from '../../hooks/useFontsReady';
 import { computeStage, solveGrid, fitHeading } from '../../utils/stageLayout';
 import { lineWidths, measureEntries } from '../../utils/textMeasure';
-import { DEFAULT_SETTINGS } from '../../config/settings';
+import { getTheme } from '../../config/stageThemes';
+import StoredImage from '../../components/StoredImage';
 import Confetti from './Confetti';
-import bgLandscapeDefault from '../../assets/bg-landscape.png';
-import bgPortraitDefault from '../../assets/bg-potrait.png';
-import logoDefault from '../../assets/logo-cellular-world.png';
 import '../../styles/spin.css';
 
 const px = (value) => `${value}px`;
-const customColor = (settings, key) => (settings[key] && settings[key] !== DEFAULT_SETTINGS[key] ? settings[key] : undefined);
 
 const Background = ({ media, settings }) => {
   if (!media) return null;
@@ -35,72 +32,98 @@ const ScrollRow = ({ className, activeKey, children }) => {
   return <div ref={ref} className={className}>{children}</div>;
 };
 
-const Slot = ({ item, index, grid, flags, colors, onToggle }) => {
+const Slot = ({ slot, index, grid, flags, numbered, colors, onToggle }) => {
   const { spinning, winner, absent, locked, interactive } = flags;
-  const hasName = item && typeof item === 'object';
   const classes = ['winner-slot', spinning && 'spinning', winner && 'winner', absent && 'absent', locked && 'locked', interactive && 'interactive'];
+  const toggle = () => onToggle(index);
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.6, rotateX: 90 }}
-      animate={{ opacity: 1, scale: 1, rotateX: 0 }}
-      transition={{ delay: Math.min(index * 0.05, 0.8), duration: 0.8, type: 'spring', bounce: 0.3 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ delay: Math.min(index * 0.03, 0.4), duration: 0.25 }}
       className={classes.filter(Boolean).join(' ')}
       style={colors}
-      onClick={interactive ? () => onToggle(index) : undefined}
-      title={interactive ? (absent ? 'Klik untuk membatalkan status tidak hadir' : 'Klik jika pemenang tidak hadir untuk diundi ulang') : undefined}
+      {...(interactive && {
+        onClick: toggle,
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } },
+        role: 'button',
+        tabIndex: 0,
+        'aria-pressed': Boolean(absent),
+        title: absent ? 'Klik untuk membatalkan tanda tidak hadir' : 'Klik jika pemenang tidak hadir, lalu undi ulang',
+      })}
     >
       <div className="slot-shine" />
-      {absent && <span className="slot-badge slot-badge-absent">❌ Tidak Hadir</span>}
-      {locked && <span className="slot-badge slot-badge-locked">🔒 Sah</span>}
-      {interactive && !absent && <span className="slot-badge slot-badge-hint">❌ Tandai Tidak Hadir</span>}
-      {hasName ? (
-        <>
-          {item.bibNumber && <span className="slot-bib">{item.bibNumber}</span>}
-          <span className="slot-name" style={{ WebkitLineClamp: grid.lines }}>{item.name}</span>
-        </>
-      ) : (
-        <span className="slot-placeholder">{item}</span>
-      )}
+      {absent && <span className="slot-badge slot-badge-absent">Tidak hadir</span>}
+      {locked && <span className="slot-badge slot-badge-locked">Tetap menang</span>}
+      {interactive && !absent && <span className="slot-badge slot-badge-hint">Tandai tidak hadir</span>}
+      {numbered && <span className="slot-number">{index + 1}</span>}
+      <div className="slot-text">
+        {slot.bibNumber && <span className="slot-bib">{slot.bibNumber}</span>}
+        <div className="slot-who">
+          {slot.name
+            ? <span className="slot-name" style={{ WebkitLineClamp: grid.lines }}>{slot.name}</span>
+            : <span className="slot-placeholder">?</span>}
+          {slot.label && <span className="slot-label">{slot.label}</span>}
+        </div>
+      </div>
     </motion.div>
   );
 };
 
-const PrizeIntro = ({ prize, intro, settings, media }) => (
-  <div className="intro-overlay">
-    <div className="intro-card">
-      {media && !media.isVideo && <img src={media.url} alt="" className="intro-card-bg" />}
-      <div className="intro-card-shade" />
-      <div className="intro-prize">
-        {prize.image
-          ? <img src={prize.image} alt={prize.name} className="intro-prize-image" />
-          : <Gift className="intro-prize-image intro-prize-fallback" />}
+const MAX_INTRO_PRIZES = 6;
+
+const PrizeIntro = ({ round, intro, settings, media }) => {
+  const single = round.prizes.length === 1;
+  const images = round.prizes.filter((p) => p.image).slice(0, 4);
+  const listed = round.prizes.length > MAX_INTRO_PRIZES ? round.prizes.slice(0, MAX_INTRO_PRIZES - 1) : round.prizes;
+  const hidden = round.prizes.length - listed.length;
+
+  return (
+    <div className="intro-overlay">
+      <div className="intro-card">
+        {media && !media.isVideo && <img src={media.url} alt="" className="intro-card-bg" />}
+        <div className="intro-card-shade" />
+        <div className="intro-prize">
+          {images.length > 0
+            ? images.map((p) => (
+              <div key={p.id} className="intro-prize-cell"><StoredImage src={p.image} alt={p.name} className="intro-prize-image" /></div>
+            ))
+            : <Gift className="intro-prize-fallback" />}
+        </div>
+        <div className="intro-info">
+          {single && round.session && <div className="intro-session">{round.session}</div>}
+          <h1 className="intro-heading" style={{ color: settings.titleColor || undefined }}>{single ? round.title : round.session}</h1>
+          {single ? (
+            <div className="intro-quota"><strong>{round.quota}</strong> pemenang</div>
+          ) : (
+            <ul className="intro-list">
+              {listed.map((p) => <li key={p.id}><span>{p.name}</span><strong>{p.quota} orang</strong></li>)}
+              {hidden > 0 && <li><span>dan {hidden} hadiah lainnya</span></li>}
+            </ul>
+          )}
+          {intro.auto ? (
+            <>
+              <div className="intro-timer">
+                <span className="intro-timer-num">{intro.count}</span>
+                <span>Undian segera dimulai</span>
+              </div>
+              <button className="stage-btn stage-btn-ghost" onClick={intro.onStart}><SkipForward /> Mulai sekarang</button>
+            </>
+          ) : intro.canStart && (
+            <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor || undefined }} onClick={intro.onStart}>
+              <Shuffle /> Mulai acak
+            </button>
+          )}
+        </div>
+        <button className="intro-close" onClick={intro.onClose} title="Tutup" aria-label="Tutup"><X /></button>
       </div>
-      <div className="intro-info">
-        <div className="intro-session">★ {prize.session || 'GRAND PRIZE'} ★</div>
-        <h1 className="intro-heading" style={{ color: settings.titleColor }}>{prize.name}</h1>
-        <div className="intro-quota">MEMPEREBUTKAN <strong>{prize.quota} PEMENANG</strong></div>
-        {intro.auto ? (
-          <>
-            <div className="intro-timer">
-              <span className="intro-timer-num">{intro.count}</span>
-              <span>MENGUNDI DALAM {intro.count} DETIK...</span>
-            </div>
-            <button className="stage-btn stage-btn-ghost" onClick={intro.onStart}>⚡ Lewatkan & Undi Sekarang</button>
-          </>
-        ) : intro.canStart && (
-          <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor }} onClick={intro.onStart}>
-            🎲 Mulai Acak Sekarang
-          </button>
-        )}
-      </div>
-      <button className="intro-close" onClick={intro.onClose} title="Tutup" aria-label="Tutup"><X /></button>
     </div>
-  </div>
-);
+  );
+};
 
 /*
- * Purely presentational spin screen, used by both the real /spin page and the admin preview,
+ * Purely presentational spin screen, used by both the real /spin page and the admin previews,
  * so what the admin sees is what the audience gets. It fills its parent element.
  */
 const SpinStage = ({
@@ -108,17 +131,18 @@ const SpinStage = ({
   preview = false,
   screen, // size 'auto' mode refers to; defaults to the parent element
   participants = [],
-  prize,
-  prizes = [], // prizes of the current session: { id, name, done, active }
+  busy = false, // a spin is running: navigation is locked
+  round, // { id, title, session, quota, prizes: [{ id, name, image, quota }] }
+  rounds = [], // rounds of the current session: { id, name, done, active }
   sessions = [], // { name, done, active }
   eligibleCount = 0,
-  names,
+  slots, // { name, bibNumber, label }; name is empty until something is drawn
   slotFlags, // (index) => { spinning, winner, absent, locked, interactive }
   warning,
   confetti, // { phase, cycle } | null
   intro, // { auto, count, canStart, onStart, onClose } | null
-  nav, // { prev, next, disabled } - prev/next are undefined at the ends
-  onSelectPrize,
+  nav, // { prev, next } - undefined at the ends
+  onSelectRound,
   onSelectSession,
   onShowcase,
   onToggleSlot,
@@ -136,24 +160,26 @@ const SpinStage = ({
     [ready, settings, viewport, screen, preview],
   );
 
+  const theme = getTheme(settings.theme);
   const background = uploadedBackground === null
-    ? { url: stage?.portrait ? bgPortraitDefault : bgLandscapeDefault, isVideo: false }
+    ? { url: theme.background[stage?.portrait ? 'portrait' : 'landscape'], isVideo: false }
     : uploadedBackground;
-  const logo = settings.logoUrl === 'none' ? null : uploadedLogo === null ? { url: logoDefault } : uploadedLogo;
+  const logo = settings.logoUrl === 'none' ? null : uploadedLogo === null ? { url: theme.logo } : uploadedLogo;
 
   // Measured over all participants (not just the visible names) so sizes don't jump mid-spin.
   const poolText = useMemo(() => {
     void fontsVersion;
-    return measureEntries(participants);
-  }, [participants, fontsVersion]);
+    return measureEntries(participants.map((p) => ({ name: p.name, bibNumber: settings.useBib ? p.bibNumber : '' })));
+  }, [participants, settings.useBib, fontsVersion]);
   const text = useMemo(() => {
     void fontsVersion;
-    const visible = measureEntries(names);
+    const visible = measureEntries(slots);
     return {
       bib: Math.max(poolText.bib, visible.bib),
       name: poolText.name.map((w, i) => Math.max(w, visible.name[i])),
+      label: visible.label,
     };
-  }, [poolText, names, fontsVersion]);
+  }, [poolText, slots, fontsVersion]);
 
   const grid = useMemo(() => {
     if (!stage || !gridSize.width || !gridSize.height) return null;
@@ -161,11 +187,12 @@ const SpinStage = ({
     return solveGrid({
       width: (gridSize.width - 1) / stage.unit,
       height: (gridSize.height - 1) / stage.unit,
-      count: names.length,
+      count: slots.length,
       columns: Number(settings.gridColumns) || 0,
+      numbered: settings.numbered,
       text,
     });
-  }, [stage, gridSize, names.length, settings.gridColumns, text]);
+  }, [stage, gridSize, slots.length, settings.gridColumns, settings.numbered, text]);
 
   const titleFont = useMemo(() => {
     void fontsVersion;
@@ -176,28 +203,33 @@ const SpinStage = ({
 
   const u = stage?.unit ?? 1;
   const narrow = stage && (stage.side || stage.unitWidth < 720);
-  const shadow = customColor(settings, 'spinShadowColor');
+  const prizeImage = round?.prizes.length === 1 && round.prizes[0].image;
   const slotColors = {
-    color: settings.slotText,
-    background: customColor(settings, 'slotBg'),
-    borderColor: customColor(settings, 'slotBorder'),
+    color: settings.slotText || undefined,
+    background: settings.slotBg || undefined,
+    borderColor: settings.slotBorder || undefined,
   };
 
   return (
     <div ref={viewportRef} className={`spin-viewport ${stage?.native ? 'spin-viewport-native' : ''}`}>
       {stage && (
         <div
+          data-theme={settings.theme}
           className={`spin-container ${stage.side ? 'layout-side' : 'layout-stack'} ${narrow ? 'is-narrow' : ''}`}
-          style={{ width: stage.width, height: stage.height, '--u': px(u), ...(shadow && { '--slot-shadow': shadow }) }}
+          style={{
+            width: stage.width,
+            height: stage.height,
+            '--u': px(u),
+            ...(settings.spinShadowColor && { '--slot-shadow': settings.spinShadowColor }),
+          }}
         >
           <Background media={background} settings={settings} />
           <div
             className="spin-overlay"
-            style={{
-              backgroundColor: `rgba(0, 0, 0, ${settings.overlayOpacity})`,
-              backdropFilter: settings.backgroundBlur > 0 ? `blur(${settings.backgroundBlur * u * 0.7}px)` : undefined,
-            }}
-          />
+            style={{ backdropFilter: settings.backgroundBlur > 0 ? `blur(${settings.backgroundBlur * u * 0.7}px)` : undefined }}
+          >
+            <div className="spin-veil" style={{ opacity: settings.overlayOpacity }} />
+          </div>
 
           {confetti && <Confetti key={`${confetti.phase}-${confetti.cycle}`} phase={confetti.phase} />}
 
@@ -206,45 +238,45 @@ const SpinStage = ({
               <div className="spin-header">
                 {logo && <img src={logo.url} alt="" className="spin-logo" />}
                 {settings.title && (
-                  <h1 className="spin-title" style={{ color: settings.titleColor, fontSize: titleFont * u }}>{settings.title}</h1>
+                  <h1 className="spin-title" style={{ color: settings.titleColor || undefined, fontSize: titleFont * u }}>{settings.title}</h1>
                 )}
               </div>
 
-              {prize && (
+              {round && (
                 <div className="prize-row">
                   {nav && (
-                    <button className="btn-nav" onClick={nav.prev} disabled={nav.disabled || !nav.prev} aria-label="Hadiah sebelumnya">
+                    <button className="btn-nav" onClick={nav.prev} disabled={busy || !nav.prev} aria-label="Hadiah sebelumnya">
                       <ChevronLeft />
                     </button>
                   )}
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
-                      key={prize.id}
+                      key={round.id}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.2 }}
-                      className={`prize-bar ${prize.image ? '' : 'no-image'}`}
+                      className={`prize-bar ${prizeImage ? '' : 'no-image'}`}
                     >
-                      {prize.image && <img src={prize.image} alt="" className="prize-image" />}
-                      <h2 className="prize-name" style={{ color: settings.prizeTextColor }}>{prize.name}</h2>
+                      {prizeImage && <div className="prize-image"><StoredImage src={prizeImage} /></div>}
+                      <h2 className="prize-name" style={{ color: settings.prizeTextColor || undefined }}>{round.title}</h2>
                       <div className="prize-meta">
-                        <span className="prize-eligible">Peserta: <strong>{eligibleCount}</strong></span>
-                        <button className="btn-showcase" onClick={onShowcase} title="Tampilkan popup intro hadiah">
-                          <Sparkles /> Intro Hadiah
+                        <span className="prize-eligible"><strong>{eligibleCount}</strong> peserta</span>
+                        <button className="btn-showcase" onClick={onShowcase} disabled={busy} title="Tampilkan hadiah besar di layar">
+                          <Gift /> Lihat hadiah
                         </button>
                       </div>
                     </motion.div>
                   </AnimatePresence>
                   {nav && (
-                    <button className="btn-nav" onClick={nav.next} disabled={nav.disabled || !nav.next} aria-label="Hadiah berikutnya">
+                    <button className="btn-nav" onClick={nav.next} disabled={busy || !nav.next} aria-label="Hadiah berikutnya">
                       <ChevronRight />
                     </button>
                   )}
                 </div>
               )}
 
-              {(prizes.length > 1 || sessions.length > 1) && (
+              {(rounds.length > 1 || sessions.length > 1) && (
                 <div className="spin-nav">
                   {sessions.length > 1 && (
                     <ScrollRow className="session-tabs" activeKey={sessions.find((s) => s.active)?.name}>
@@ -253,24 +285,25 @@ const SpinStage = ({
                           key={s.name}
                           className={`session-tab ${s.active ? 'active' : ''} ${s.done ? 'done' : ''}`}
                           onClick={() => onSelectSession(s.name)}
-                          disabled={nav?.disabled}
+                          disabled={busy}
                         >
                           {s.done && <Trophy />}{s.name}
                         </button>
                       ))}
                     </ScrollRow>
                   )}
-                  {prizes.length > 1 && (
-                    <ScrollRow className="prize-dots" activeKey={prize?.id}>
-                      {prizes.map((p, i) => (
+                  {rounds.length > 1 && (
+                    <ScrollRow className="prize-dots" activeKey={round?.id}>
+                      {rounds.map((r, i) => (
                         <button
-                          key={p.id}
-                          className={`prize-dot ${p.active ? 'active' : ''} ${p.done ? 'done' : ''}`}
-                          onClick={() => onSelectPrize(p.id)}
-                          disabled={nav?.disabled}
-                          title={p.name}
+                          key={r.id}
+                          className={`prize-dot ${r.active ? 'active' : ''} ${r.done ? 'done' : ''}`}
+                          onClick={() => onSelectRound(r.id)}
+                          disabled={busy}
+                          title={r.name}
+                          aria-label={`Hadiah ${i + 1}: ${r.name}`}
                         >
-                          {p.done ? '✓' : i + 1}
+                          {r.done ? <Check /> : i + 1}
                         </button>
                       ))}
                     </ScrollRow>
@@ -286,7 +319,7 @@ const SpinStage = ({
               <div ref={gridRef} className="spin-grid-area">
                 {grid && (
                   <div
-                    className={`spin-grid ${grid.scroll ? 'is-scroll' : ''} ${grid.inline ? 'is-inline' : ''}`}
+                    className={`spin-grid ${grid.scroll ? 'is-scroll' : ''} ${grid.inline ? 'is-inline' : ''} ${settings.numbered ? 'is-numbered' : ''}`}
                     style={{
                       '--gap': px(grid.gap * u),
                       '--slot-w': px(grid.slotWidth * u),
@@ -294,17 +327,20 @@ const SpinStage = ({
                       '--pad-x': px(grid.padX * u),
                       '--name-size': px(grid.font * u),
                       '--bib-size': px(grid.bibFont * u),
+                      '--label-size': px(grid.labelFont * u),
+                      '--number-w': px(grid.numberWidth * u),
                       '--placeholder-size': px(grid.placeholderFont * u),
                     }}
                   >
                     <div className="spin-grid-rows" style={{ maxWidth: (grid.cols * (grid.slotWidth + grid.gap) - grid.gap) * u + 0.9 }}>
-                      {names.map((item, index) => (
+                      {slots.map((slot, index) => (
                         <Slot
                           key={index}
-                          item={item}
+                          slot={slot}
                           index={index}
                           grid={grid}
                           flags={slotFlags(index)}
+                          numbered={settings.numbered}
                           colors={slotColors}
                           onToggle={onToggleSlot}
                         />
@@ -318,7 +354,7 @@ const SpinStage = ({
             <div className="spin-controls">{controls}</div>
           </div>
 
-          {intro && prize && <PrizeIntro prize={prize} intro={intro} settings={settings} media={background} />}
+          {intro && round && <PrizeIntro round={round} intro={intro} settings={settings} media={background} />}
         </div>
       )}
     </div>

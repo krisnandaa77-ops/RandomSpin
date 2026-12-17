@@ -1,0 +1,56 @@
+/* Design tokens for the admin panel. The spin stage has its own themes in spin.css. */
+:root {
+  /* Surfaces: light, so the panel stays readable on a laptop outdoors */
+  --color-paper: oklch(97.6% 0.005 40);
+  --color-surface: oklch(99.6% 0.002 40);
+  --color-sunken: oklch(95% 0.008 40);
+  --color-line: oklch(89% 0.01 40);
+  --color-line-strong: oklch(61% 0.018 35);
+  --color-backdrop: oklch(22% 0.03 18 / 0.55);
+
+  --color-ink: oklch(25% 0.035 18);
+  --color-ink-2: oklch(46% 0.028 22);
+
+  /* One accent: Cellular World red */
+  --color-accent: oklch(49% 0.185 20);
+  --color-accent-hover: oklch(43% 0.17 20);
+  --color-accent-soft: oklch(95.5% 0.022 20);
+  --color-on-accent: oklch(99% 0.004 40);
+  --color-focus: oklch(49% 0.185 20);
+
+  /* Status */
+  --color-ok: oklch(46% 0.1 158);
+  --color-ok-soft: oklch(95% 0.035 158);
+  --color-warn: oklch(47% 0.1 62);
+  --color-warn-soft: oklch(95.5% 0.045 80);
+  --color-danger: oklch(48% 0.19 27);
+
+  --font-display: 'FuturaCyrillicDemi', 'Plus Jakarta Sans', sans-serif;
+  --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.1875rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 36px;
+  --space-2xl: 56px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --hit: 44px;
+
+  --color-screen-off: oklch(0% 0 0); /* unlit LED around a stage preview */
+  --shadow-toast: 0 6px 24px oklch(25% 0.035 18 / 0.16);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+}

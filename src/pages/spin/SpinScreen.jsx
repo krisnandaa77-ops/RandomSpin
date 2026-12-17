@@ -1,647 +1,322 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, Trophy, ArrowRight, Shuffle, Square, Undo2, AlertTriangle } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../components/Toast';
-import { ChevronRight, Trophy, ArrowRight } from 'lucide-react';
 import { startDrumRoll, stopDrumRoll, playWinnerSound } from '../../utils/sounds';
+import { buildRounds, pickRandom, quotaOf } from '../../utils/rounds';
 import SpinStage from './SpinStage';
-import RunnerProgress from './RunnerProgress';
+import SpinProgress from './SpinProgress';
 
-// Slot content: BIB number on top (large) and BIB name below (smaller), stacked in one column.
-// Returns '?' placeholder when there's no participant to show yet.
-const toSlotItem = (p) => {
-  if (!p) return '?';
-  return { bibNumber: p.bibNumber || '', name: p.name };
+const SWAP_MS = 50; // how often the cycling names change
+const LOCK_MS = 800; // after "Berhenti": final names pulse this long before they are recorded
+const INTRO_SECONDS = 3;
+const NONE = new Set();
+
+// Confetti alternates between falling from the top and bursting from the sides, never both at once.
+const CONFETTI_MS = { top: 7200, sides: 5200 };
+
+const useConfetti = (active, key) => {
+  const [state, setState] = useState({ phase: 'top', cycle: 0 });
+  useEffect(() => {
+    if (!active) return undefined;
+    let timer;
+    const run = (phase) => {
+      setState((prev) => ({ phase, cycle: prev.cycle + 1 }));
+      timer = setTimeout(run, CONFETTI_MS[phase], phase === 'top' ? 'sides' : 'top');
+    };
+    run('top');
+    return () => clearTimeout(timer);
+  }, [active, key]);
+  return active ? state : null;
 };
 
 const SpinScreen = () => {
   const { participants, prizes, settings, winners, setWinners } = useStore();
   const { toast } = useToast();
-  const [spinning, setSpinning] = useState(false);
-  const [currentNames, setCurrentNames] = useState([]);
-  const [showWinEffect, setShowWinEffect] = useState(false);
-  const [prizeIndex, setPrizeIndex] = useState(0);
-  const [countdownProgress, setCountdownProgress] = useState(0); // 0 to 1
-  const [showCountdown, setShowCountdown] = useState(false);
 
-  // Intro Showcase State
-  const [showIntro, setShowIntro] = useState(false);
-  const [introCount, setIntroCount] = useState(3);
-  const [introAutoRun, setIntroAutoRun] = useState(true);
+  const rounds = useMemo(() => buildRounds(prizes, winners, settings.drawMode), [prizes, winners, settings.drawMode]);
+  const [roundId, setRoundId] = useState(() => (rounds.find((r) => !r.done) || rounds.at(-1))?.id);
+  const index = Math.max(0, rounds.findIndex((r) => r.id === roundId));
+  const round = rounds[index];
 
-  // Confetti: cycles top-drop -> left/right side-burst -> loop, one phase at a time
-  // (never both at once) so the two effects don't visually collide.
-  const [confettiPhase, setConfettiPhase] = useState('top');
-  const [confettiCycle, setConfettiCycle] = useState(0);
-  const confettiTimerRef = useRef(null);
+  const [phase, setPhase] = useState('idle'); // 'idle' | 'intro' | 'showcase' | 'spinning'
+  const [introCount, setIntroCount] = useState(INTRO_SECONDS);
+  const [absent, setAbsent] = useState(NONE); // slot indexes marked as not present
+  const [rolling, setRolling] = useState(null); // slot index -> participant shown while spinning
+  const [progress, setProgress] = useState(0);
+  const drawRef = useRef(null); // the draw in progress, see beginDraw
 
-  // Respin state
-  const [absentIndexes, setAbsentIndexes] = useState(new Set());
-  const [respinning, setRespinning] = useState(false);
-  const [respinTargets, setRespinTargets] = useState([]);
+  const spinning = phase === 'spinning';
+  const pending = round ? round.slots.flatMap((slot, i) => (slot.record ? [] : [i])) : [];
 
-  const spinInterval = useRef(null);
-  const spinTimeout = useRef(null);
-  const spinningRef = useRef(false);
-  const slowdownPhase = useRef(false);
-  const countdownInterval = useRef(null);
-  const spinStartTime = useRef(null);
-  const rafRef = useRef(null);
-  const finalWinnersRef = useRef([]);
-  const respinningRef = useRef(false);
-  const targetIndexesRef = useRef([]);
-  const runActualSpinRef = useRef(null);
+  // Everyone who can still win this round. People marked absent keep their record until they are
+  // replaced, so they can't be drawn again for the slot they just lost.
+  const eligible = useMemo(() => {
+    const records = settings.allowDuplicate ? (round?.slots || []).map((s) => s.record).filter(Boolean) : winners;
+    const taken = new Set(records.map((w) => w.participantId));
+    return participants.filter((p) => p.isPresent && !taken.has(p.id));
+  }, [participants, winners, round, settings.allowDuplicate]);
 
-  const allPrizes = prizes;
+  const notEnough = pending.length > 0 && eligible.length < pending.length;
+  const canDraw = pending.length > 0 && !notEnough;
 
-  // Loop confetti phases one at a time: top-drop finishes fully, then the side
-  // bursts finish fully, then it repeats — kept sequential so they never overlap.
-  useEffect(() => {
-    clearTimeout(confettiTimerRef.current);
-    if (!showWinEffect) return;
-
-    const TOP_PHASE_MS = 7200; // covers worst case: 2s delay + 5s fall duration
-    const SIDE_PHASE_MS = 5200; // covers worst case: 1.2s delay + 3.8s burst duration
-
-    setConfettiPhase('top');
-    setConfettiCycle(c => c + 1);
-
-    const runTopPhase = () => {
-      setConfettiPhase('top');
-      setConfettiCycle(c => c + 1);
-      confettiTimerRef.current = setTimeout(runSidesPhase, TOP_PHASE_MS);
-    };
-    const runSidesPhase = () => {
-      setConfettiPhase('sides');
-      setConfettiCycle(c => c + 1);
-      confettiTimerRef.current = setTimeout(runTopPhase, SIDE_PHASE_MS);
-    };
-    confettiTimerRef.current = setTimeout(runSidesPhase, TOP_PHASE_MS);
-
-    return () => clearTimeout(confettiTimerRef.current);
-  }, [showWinEffect]);
-
-  const sessions = useMemo(() => {
-    const seen = new Set();
-    return allPrizes
-      .map(p => p.session)
-      .filter(s => { if (seen.has(s)) return false; seen.add(s); return true; });
-  }, [allPrizes]);
-
-  const activePrize = allPrizes.length > 0 && prizeIndex < allPrizes.length
-    ? allPrizes[prizeIndex]
-    : null;
-
-  const currentSession = activePrize ? activePrize.session : sessions[0] || '';
-  const prizesInSession = allPrizes.filter(p => p.session === currentSession);
-  const prizeIndexInSession = activePrize ? prizesInSession.findIndex(p => p.id === activePrize.id) : 0;
-
-  const drawnWinnersForPrize = activePrize
-    ? winners.filter(w => w.prizeId === activePrize.id)
-    : [];
-  const isPrizeDrawn = activePrize
-    ? drawnWinnersForPrize.length >= activePrize.quota
-    : false;
-
-  const isSessionComplete = prizesInSession.every(p =>
-    winners.filter(w => w.prizeId === p.id).length >= p.quota
-  );
-
-  const isAllComplete = allPrizes.length > 0 && allPrizes.every(p =>
-    winners.filter(w => w.prizeId === p.id).length >= p.quota
-  );
-
-  const eligibleParticipants = participants.filter(p => {
-    if (!p.isPresent) return false;
-    if (settings.allowDuplicate) {
-      const winsForThisPrize = winners.filter(w => w.prizeId === activePrize?.id);
-      return !winsForThisPrize.some(w => w.participantId === p.id);
+  const cancelDraw = () => {
+    const draw = drawRef.current;
+    if (draw) {
+      cancelAnimationFrame(draw.frame);
+      clearTimeout(draw.lockTimer);
+      drawRef.current = null;
     }
-    return !winners.some(w => w.participantId === p.id);
-  });
-
-  const slotCount = activePrize ? Math.max(1, Number(activePrize.quota) || 1) : 1;
-
-  const notEnoughParticipants = !isPrizeDrawn && activePrize && eligibleParticipants.length < slotCount;
-
-  const goNextSession = () => {
-    const currentSessionIdx = sessions.indexOf(currentSession);
-    if (currentSessionIdx < sessions.length - 1) {
-      const nextSession = sessions[currentSessionIdx + 1];
-      const firstPrizeInNextSession = allPrizes.findIndex(p => p.session === nextSession);
-      if (firstPrizeInNextSession >= 0) setPrizeIndex(firstPrizeInNextSession);
-    }
-  };
-
-  const goToSession = (session) => {
-    if (spinning || respinning) return;
-    const idx = allPrizes.findIndex(p => p.session === session);
-    if (idx >= 0) setPrizeIndex(idx);
-  };
-
-  const hasNextSession = sessions.indexOf(currentSession) < sessions.length - 1;
-  const nextSessionName = hasNextSession ? sessions[sessions.indexOf(currentSession) + 1] : null;
-
-  // Cleanup on prize change
-  useEffect(() => {
-    setSpinning(false);
-    setShowWinEffect(false);
-    setShowCountdown(false);
-    setShowIntro(false);
-    setCountdownProgress(0);
-    setAbsentIndexes(new Set());
-    setRespinning(false);
-    spinningRef.current = false;
-    respinningRef.current = false;
-    slowdownPhase.current = false;
-    clearInterval(spinInterval.current);
-    clearTimeout(spinTimeout.current);
-    clearInterval(countdownInterval.current);
-    cancelAnimationFrame(rafRef.current);
     stopDrumRoll();
+  };
+  useEffect(() => cancelDraw, []);
 
-    if (activePrize) {
-      const drawn = winners.filter(w => w.prizeId === activePrize.id);
-      if (drawn.length > 0) {
-        setCurrentNames(drawn.map(w => toSlotItem(w)));
-        setShowWinEffect(true);
-      } else {
-        setCurrentNames(Array(slotCount).fill('?'));
-      }
-    } else {
-      setCurrentNames(['?']);
-    }
-  }, [prizeIndex, allPrizes.length]);
-
-  const getRandomNames = useCallback((count) => {
-    const shuffled = [...eligibleParticipants].sort(() => 0.5 - Math.random());
-    return shuffled.slice(0, count).map(p => toSlotItem(p));
-  }, [eligibleParticipants]);
-
-  const toggleAbsent = (index) => {
-    if (spinning || !isPrizeDrawn) return;
-    const next = new Set(absentIndexes);
-    if (next.has(index)) {
-      next.delete(index);
-    } else {
-      next.add(index);
-    }
-    setAbsentIndexes(next);
+  const goTo = (id) => {
+    if (spinning) return;
+    setPhase('idle');
+    setAbsent(NONE);
+    setRoundId(id);
   };
 
-  // ========== INTRO SHOWCASE & SPIN LOGIC ==========
-  const triggerShowcase = () => {
-    if (!activePrize) return;
-    setIntroCount(0);
-    setIntroAutoRun(false);
-    setShowIntro(true);
-  };
-
-  const startSpin = () => {
-    if (isPrizeDrawn) {
-      toast.warning("Hadiah ini sudah selesai diundi!", { title: "Undian Selesai" });
-      return;
-    }
-    if (!activePrize) {
-      toast.error("Belum ada data hadiah! Silakan tambahkan hadiah di panel Admin terlebih dahulu.", { title: "Data Hadiah Kosong" });
-      return;
-    }
-    if (eligibleParticipants.length < slotCount) {
-      toast.error(`Peserta tersedia (${eligibleParticipants.length}) tidak cukup untuk kuota (${slotCount}). Silakan tambahkan atau aktifkan peserta di panel Admin.`, { title: "Peserta Tidak Cukup" });
-      return;
-    }
-    setIntroCount(3);
-    setIntroAutoRun(true);
-    setShowIntro(true);
-    startDrumRoll();
-  };
-
-  const runActualSpin = () => {
-    if (isPrizeDrawn || !activePrize || eligibleParticipants.length < slotCount) return;
-    setShowIntro(false);
-    setSpinning(true);
-    setRespinning(false);
-    setAbsentIndexes(new Set());
-    spinningRef.current = true;
-    respinningRef.current = false;
-    targetIndexesRef.current = [];
-    slowdownPhase.current = false;
-    setShowWinEffect(false);
-    setShowCountdown(true);
-    setCountdownProgress(0);
-    startDrumRoll();
-
-    const duration = (settings.spinDuration || 5) * 1000;
-    spinStartTime.current = Date.now();
-
-    // ----------------------------------------------------------------------
-    // LOGIKA PENENTUAN PEMENANG (DI SINI LOKASINYA)
-    // ----------------------------------------------------------------------
-    // Pemenang sebenarnya sudah ditentukan di awal ketika tombol spin ditekan.
-    // Kita mengambil array peserta yang memenuhi syarat (eligibleParticipants), 
-    // mengacaknya menggunakan fungsi sort dan Math.random(), 
-    // lalu mengambil sejumlah elemen sesuai kuota (slotCount).
-    // Array ini disimpan di finalWinnersRef untuk digunakan pada saat animasi selesai.
-    // ----------------------------------------------------------------------
-    finalWinnersRef.current = [...eligibleParticipants].sort(() => 0.5 - Math.random()).slice(0, slotCount);
-
-    // Smooth countdown progress via requestAnimationFrame
-    const animateCountdown = () => {
-      if (!spinningRef.current) return;
-      const elapsed = Date.now() - spinStartTime.current;
-      const progress = Math.min(elapsed / duration, 1);
-      setCountdownProgress(progress);
-
-      if (progress < 1) {
-        rafRef.current = requestAnimationFrame(animateCountdown);
-      }
-    };
-    rafRef.current = requestAnimationFrame(animateCountdown);
-
-    // Easing-based spin: starts fast, then directly locks onto final winners during the blinking phase
-    let lastSwapTime = 0;
-
-    // ----------------------------------------------------------------------
-    // LOGIKA ANIMASI SPIN
-    // ----------------------------------------------------------------------
-    const runSpin = () => {
-      if (!spinningRef.current) return;
-      const elapsed = Date.now() - spinStartTime.current;
-      const progress = Math.min(elapsed / duration, 1);
-
-      // Selama progress belum 100% (progress < 1), 
-      // tampilkan nama acak dengan interval 50ms (agar terlihat berputar cepat)
-      if (progress < 1) {
-        if (elapsed - lastSwapTime >= 50) {
-          lastSwapTime = elapsed;
-          setCurrentNames(getRandomNames(slotCount));
-        }
-      }
-
-      // Jika progress sudah 100%, hentikan animasi dan tampilkan pemenang sebenarnya
-      if (progress >= 1) {
-        doFinalStop();
-        return;
-      }
-      spinInterval.current = requestAnimationFrame(runSpin);
-    };
-    spinInterval.current = requestAnimationFrame(runSpin);
-  };
-  runActualSpinRef.current = runActualSpin;
-
-  // Handle Intro Showcase Auto Countdown
-  useEffect(() => {
-    let timer = null;
-    if (showIntro && introAutoRun) {
-      if (introCount > 0) {
-        timer = setTimeout(() => {
-          setIntroCount(prev => prev - 1);
-        }, 1000);
-      } else {
-        setShowIntro(false);
-        if (runActualSpinRef.current) runActualSpinRef.current();
-      }
-    }
-    return () => clearTimeout(timer);
-  }, [showIntro, introAutoRun, introCount]);
-
-  const startRespin = () => {
-    if (spinning || absentIndexes.size === 0 || !activePrize) return;
-
-    const disqualifiedIds = Array.from(absentIndexes)
-      .map(idx => drawnWinnersForPrize[idx]?.participantId)
-      .filter(Boolean);
-
-    const lockedWinnerIds = drawnWinnersForPrize
-      .filter((_, idx) => !absentIndexes.has(idx))
-      .map(w => w.participantId);
-
-    const availablePool = participants.filter(p => {
-      if (!p.isPresent) return false;
-      if (disqualifiedIds.includes(p.id)) return false;
-      if (settings.allowDuplicate) {
-        return !lockedWinnerIds.includes(p.id);
-      }
-      const allOtherWinnerIds = winners
-        .filter(w => !Array.from(absentIndexes).map(i => drawnWinnersForPrize[i]?.id).includes(w.id))
-        .map(w => w.participantId);
-      return !allOtherWinnerIds.includes(p.id) && !lockedWinnerIds.includes(p.id);
-    });
-
-    const countNeeded = absentIndexes.size;
-    if (availablePool.length < countNeeded) {
-      toast.error(`Peserta tersedia (${availablePool.length}) tidak cukup untuk mengundi ulang ${countNeeded} slot kosong.`, { title: 'Gagal Undi Ulang' });
-      return;
-    }
-
-    setSpinning(true);
-    setRespinning(true);
-    spinningRef.current = true;
-    respinningRef.current = true;
-    slowdownPhase.current = false;
-    setShowWinEffect(false);
-    setShowCountdown(true);
-    setCountdownProgress(0);
-    startDrumRoll();
-
-    const duration = (settings.spinDuration || 5) * 1000;
-    spinStartTime.current = Date.now();
-
-    finalWinnersRef.current = [...availablePool].sort(() => 0.5 - Math.random()).slice(0, countNeeded);
-    targetIndexesRef.current = Array.from(absentIndexes);
-    setRespinTargets(targetIndexesRef.current);
-
-    const animateCountdown = () => {
-      if (!spinningRef.current) return;
-      const elapsed = Date.now() - spinStartTime.current;
-      const progress = Math.min(elapsed / duration, 1);
-      setCountdownProgress(progress);
-      if (progress < 1) {
-        rafRef.current = requestAnimationFrame(animateCountdown);
-      }
-    };
-    rafRef.current = requestAnimationFrame(animateCountdown);
-
-    let lastSwapTime = 0;
-
-    const runRespin = () => {
-      if (!spinningRef.current) return;
-      const elapsed = Date.now() - spinStartTime.current;
-      const progress = Math.min(elapsed / duration, 1);
-
-      // Keep rotating names rapidly until the very end
-      if (progress < 1) {
-        if (elapsed - lastSwapTime >= 50) {
-          lastSwapTime = elapsed;
-          const randomPool = [...availablePool].sort(() => 0.5 - Math.random());
-          setCurrentNames(prevNames => {
-            const nextNames = [...prevNames];
-            targetIndexesRef.current.forEach((slotIdx, i) => {
-              nextNames[slotIdx] = toSlotItem(randomPool[i % randomPool.length]);
-            });
-            return nextNames;
-          });
-        }
-      }
-
-      if (progress >= 1) {
-        doFinalStop();
-        return;
-      }
-      spinInterval.current = requestAnimationFrame(runRespin);
-    };
-    spinInterval.current = requestAnimationFrame(runRespin);
-  };
-
-  // ----------------------------------------------------------------------
-  // LOGIKA PENYELESAIAN SPIN DAN PENYIMPANAN DATA
-  // ----------------------------------------------------------------------
-  const doFinalStop = () => {
-    if (!spinningRef.current) return;
-    spinningRef.current = false;
-    slowdownPhase.current = false;
-
-    // Hentikan semua animasi dan timer
-    cancelAnimationFrame(spinInterval.current);
-    cancelAnimationFrame(rafRef.current);
-    clearTimeout(spinTimeout.current);
-    clearInterval(countdownInterval.current);
-
-    stopDrumRoll();
+  const finishDraw = () => {
+    const { picks } = drawRef.current;
+    cancelDraw();
     playWinnerSound();
 
     const timestamp = new Date().toISOString();
+    setWinners((prev) => {
+      const next = [...prev];
+      for (const { person, prize, replaces } of picks) {
+        const record = {
+          id: `win-${Date.now()}-${Math.random()}`,
+          participantId: person.id,
+          bibNumber: person.bibNumber || '',
+          name: person.name,
+          prizeName: prize.name,
+          prizeId: prize.id,
+          session: prize.session,
+          timestamp,
+        };
+        const at = replaces ? next.findIndex((w) => w.id === replaces) : -1;
+        if (at === -1) next.push(record);
+        else next[at] = record;
+      }
+      return next;
+    });
+    setRolling(null);
+    setPhase('idle');
+  };
 
-    if (respinningRef.current) {
-      const newWinners = finalWinnersRef.current;
-      const targetIndices = targetIndexesRef.current;
+  // ----------------------------------------------------------------------
+  // PENENTUAN PEMENANG
+  // Pemenang ditentukan di sini, saat acakan dimulai: peserta yang masih berhak diacak, lalu
+  // diambil sebanyak slot yang harus diisi. Nama yang berganti-ganti di layar hanya animasi.
+  // ----------------------------------------------------------------------
+  const beginDraw = (slotIndexes) => {
+    const people = pickRandom(eligible, slotIndexes.length);
+    const draw = {
+      picks: slotIndexes.map((slotIndex, i) => ({
+        slotIndex,
+        person: people[i],
+        prize: round.slots[slotIndex].prize,
+        replaces: round.slots[slotIndex].record?.id,
+      })),
+      startedAt: Date.now(),
+      duration: Math.max(1, Number(settings.spinDuration) || 5) * 1000,
+      lastSwap: -SWAP_MS,
+    };
+    cancelDraw();
+    drawRef.current = draw;
+    setAbsent(NONE);
+    setPhase('spinning');
+    startDrumRoll();
 
-      setCurrentNames(prevNames => {
-        const updated = [...prevNames];
-        targetIndices.forEach((slotIdx, i) => {
-          if (newWinners[i]) {
-            updated[slotIdx] = toSlotItem(newWinners[i]);
-          }
-        });
-        return updated;
-      });
+    const tick = () => {
+      const elapsed = Date.now() - draw.startedAt;
+      if (elapsed >= draw.duration) {
+        finishDraw();
+        return;
+      }
+      setProgress(elapsed / draw.duration);
+      if (elapsed - draw.lastSwap >= SWAP_MS) {
+        draw.lastSwap = elapsed;
+        const shown = pickRandom(eligible, slotIndexes.length);
+        setRolling(new Map(slotIndexes.map((slotIndex, i) => [slotIndex, shown[i]])));
+      }
+      draw.frame = requestAnimationFrame(tick);
+    };
+    tick();
+  };
 
-      setWinners(prev => {
-        const nextWinners = [...prev];
-        targetIndices.forEach((slotIdx, i) => {
-          const oldWinnerRecord = drawnWinnersForPrize[slotIdx];
-          const replacementPerson = newWinners[i];
-          if (!replacementPerson) return;
+  // "Berhenti": show the final names right away, record them after a short pause.
+  const stopDraw = () => {
+    const draw = drawRef.current;
+    if (!draw || draw.lockTimer) return;
+    cancelAnimationFrame(draw.frame);
+    setRolling(new Map(draw.picks.map((pick) => [pick.slotIndex, pick.person])));
+    draw.lockTimer = setTimeout(finishDraw, LOCK_MS);
+  };
 
-          const newRecord = {
-            id: `win-${Date.now()}-${Math.random()}`,
-            participantId: replacementPerson.id,
-            bibNumber: replacementPerson.bibNumber,
-            name: replacementPerson.name,
-            prizeName: activePrize.name,
-            prizeId: activePrize.id,
-            session: activePrize.session,
-            timestamp
-          };
-
-          if (oldWinnerRecord) {
-            const indexInPrev = nextWinners.findIndex(w => w.id === oldWinnerRecord.id);
-            if (indexInPrev !== -1) {
-              nextWinners[indexInPrev] = newRecord;
-            } else {
-              nextWinners.push(newRecord);
-            }
-          } else {
-            nextWinners.push(newRecord);
-          }
-        });
-        return nextWinners;
-      });
-
-      setRespinning(false);
-      respinningRef.current = false;
-      setAbsentIndexes(new Set());
-    } else {
-      // ----------------------------------------------------------------------
-      // PENENTUAN PEMENANG AKHIR (BUKAN RESPIN)
-      // ----------------------------------------------------------------------
-      // Mengambil pemenang yang sudah ditentukan di awal (finalWinnersRef)
-      const finalWinners = finalWinnersRef.current;
-      
-      // Update UI untuk menampilkan nama pemenang asli
-      setCurrentNames(finalWinners.map(p => toSlotItem(p)));
-
-      // Bentuk data record pemenang untuk disimpan
-      const newWinnerRecords = finalWinners.map(w => ({
-        id: `win-${Date.now()}-${Math.random()}`,
-        participantId: w.id,
-        bibNumber: w.bibNumber,
-        name: w.name,
-        prizeName: activePrize.name,
-        prizeId: activePrize.id,
-        session: activePrize.session,
-        timestamp
-      }));
-      
-      // Tambahkan pemenang ke state global/context (setWinners)
-      setWinners(prev => [...prev, ...newWinnerRecords]);
+  const startSpin = () => {
+    if (!round) {
+      toast.error('Tambahkan hadiah dulu di halaman Hadiah, lalu kembali ke layar ini.', { title: 'Belum ada hadiah' });
+    } else if (notEnough) {
+      toast.error(`Dibutuhkan ${pending.length} peserta, yang tersedia ${eligible.length}. Tambah peserta atau ubah statusnya menjadi hadir.`, { title: 'Peserta tidak cukup' });
+    } else if (canDraw) {
+      setIntroCount(INTRO_SECONDS);
+      setPhase('intro');
+      startDrumRoll();
     }
-
-    setSpinning(false);
-    setShowWinEffect(true);
-    setCountdownProgress(1);
-
-    setTimeout(() => setShowCountdown(false), 800);
   };
 
-  const stopSpin = () => {
-    if (!spinningRef.current) return;
+  const startFromIntro = () => {
+    if (canDraw) beginDraw(pending);
+    else setPhase('idle');
+  };
+  const startFromIntroRef = useRef(startFromIntro);
+  useEffect(() => { startFromIntroRef.current = startFromIntro; });
 
-    cancelAnimationFrame(spinInterval.current);
-    cancelAnimationFrame(rafRef.current);
-    clearTimeout(spinTimeout.current);
+  useEffect(() => {
+    if (phase !== 'intro') return undefined;
+    const timer = setTimeout(() => {
+      if (introCount > 1) setIntroCount(introCount - 1);
+      else startFromIntroRef.current();
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [phase, introCount]);
 
-    slowdownPhase.current = true;
-
-    // Directly lock onto final winners without any further random name swaps during slowdown/blinking
-    if (respinningRef.current) {
-      setCurrentNames(prevNames => {
-        const nextNames = [...prevNames];
-        targetIndexesRef.current.forEach((slotIdx, i) => {
-          nextNames[slotIdx] = toSlotItem(finalWinnersRef.current[i]);
-        });
-        return nextNames;
-      });
-    } else {
-      const finals = finalWinnersRef.current.map(p => toSlotItem(p));
-      setCurrentNames(finals);
+  const redrawAbsent = () => {
+    if (eligible.length < absent.size) {
+      toast.error(`Dibutuhkan ${absent.size} peserta pengganti, yang tersedia ${eligible.length}.`, { title: 'Peserta tidak cukup' });
+      return;
     }
-
-    // Allow the locked winning names to blink/pulse for 800ms before finalizing
-    spinTimeout.current = setTimeout(() => {
-      doFinalStop();
-    }, 800);
+    beginDraw([...absent].sort((a, b) => a - b));
   };
 
-  const goNextPrize = () => {
-    if (prizeIndex < allPrizes.length - 1) setPrizeIndex(prizeIndex + 1);
-  };
-  const goPrevPrize = () => {
-    if (prizeIndex > 0) setPrizeIndex(prizeIndex - 1);
+  const toggleAbsent = (slotIndex) => {
+    const next = new Set(absent);
+    if (!next.delete(slotIndex)) next.add(slotIndex);
+    setAbsent(next);
   };
 
-  const isFirstPrize = prizeIndex === 0;
-  const isLastPrize = prizeIndex >= allPrizes.length - 1;
-  const interactive = Boolean(activePrize) && isPrizeDrawn && !spinning && !respinning;
+  const slots = useMemo(() => {
+    if (!round) return [{}];
+    const labelled = round.prizes.length > 1;
+    return round.slots.map(({ prize, record }, i) => {
+      const person = rolling?.get(i) || record;
+      return {
+        name: person?.name,
+        bibNumber: settings.useBib ? person?.bibNumber : '',
+        label: labelled ? prize.name : '',
+      };
+    });
+  }, [round, rolling, settings.useBib]);
 
-  const slotFlags = (index) => {
-    const absent = !spinning && !respinning && absentIndexes.has(index);
-    const isTarget = respinning && respinTargets.includes(index);
+  const interactive = phase === 'idle' && Boolean(round?.done);
+  const slotFlags = (i) => {
+    const isTarget = Boolean(rolling?.has(i));
+    const filled = Boolean(round?.slots[i]?.record);
     return {
-      spinning: spinning && (!respinning || isTarget),
-      winner: showWinEffect && !absent && !respinning,
-      absent,
-      locked: respinning && !isTarget,
+      spinning: spinning && isTarget,
+      locked: spinning && !isTarget && filled,
+      winner: !spinning && filled && !absent.has(i),
+      absent: !spinning && absent.has(i),
       interactive,
     };
   };
 
-  const startFromIntro = () => {
-    setShowIntro(false);
-    runActualSpinRef.current?.();
-  };
+  const confetti = useConfetti(Boolean(round?.done) && !spinning, round?.id);
+
+  const sessions = [...new Set(rounds.map((r) => r.session))];
+  const nextRound = rounds[index + 1];
 
   let warning = null;
-  if (!activePrize) {
-    warning = { severe: true, text: 'Belum ada data hadiah untuk diundi. Silakan tambahkan hadiah di panel Admin terlebih dahulu.' };
-  } else if (notEnoughParticipants) {
-    warning = { text: `Peserta tersedia (${eligibleParticipants.length}) kurang dari kuota (${slotCount}).` };
-  }
+  if (!round) warning = { severe: true, text: 'Belum ada hadiah untuk acara ini.' };
+  else if (notEnough) warning = { text: `Butuh ${pending.length} peserta, tersedia ${eligible.length}.` };
 
   const renderControls = () => {
     if (spinning) {
       return (
         <>
-          {showCountdown && <RunnerProgress progress={countdownProgress} />}
-          <button className="stage-btn stage-btn-stop" onClick={stopSpin}>Berhenti</button>
+          <SpinProgress progress={progress} variant={settings.progressStyle} />
+          <button className="stage-btn stage-btn-stop" onClick={stopDraw}><Square /> Berhenti</button>
         </>
       );
     }
-    if (!activePrize) {
-      return <button className="stage-btn stage-btn-error" onClick={startSpin}>⚠️ Hadiah Kosong</button>;
-    }
-    if (isPrizeDrawn) {
-      if (absentIndexes.size > 0) {
-        return (
-          <>
-            <button className="stage-btn stage-btn-respin" onClick={startRespin}>🎲 Undi Ulang ({absentIndexes.size} Slot)</button>
-            <button className="stage-btn stage-btn-ghost" onClick={() => setAbsentIndexes(new Set())}>Batal Tandai</button>
-          </>
-        );
-      }
-      const toNextSession = isSessionComplete && hasNextSession;
-      return (
-        <>
-          {isAllComplete && isLastPrize && (
-            <div className="spin-complete-msg">
-              <Trophy />
-              <span>Semua hadiah sudah diundi! Selamat kepada para pemenang! 🎉</span>
-            </div>
-          )}
-          {toNextSession && (
-            <button className="stage-btn stage-btn-start" onClick={goNextSession}><ArrowRight /> Lanjut ke {nextSessionName}</button>
-          )}
-          {!isLastPrize && !toNextSession && (
-            <button className="stage-btn stage-btn-next" onClick={goNextPrize}>Hadiah Selanjutnya <ChevronRight /></button>
-          )}
-        </>
-      );
-    }
-    if (notEnoughParticipants) {
+    if (!round || notEnough) {
       return (
         <button className="stage-btn stage-btn-warn" onClick={startSpin}>
-          ⚠️ Peserta Tidak Cukup ({eligibleParticipants.length}/{slotCount})
+          <AlertTriangle /> {round ? `Peserta kurang (${eligible.length}/${pending.length})` : 'Hadiah kosong'}
         </button>
       );
     }
-    return (
-      <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor }} onClick={startSpin}>Mulai Acak</button>
+    if (!round.done) {
+      return (
+        <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor || undefined }} onClick={startSpin}>
+          <Shuffle /> Mulai acak
+        </button>
+      );
+    }
+    if (absent.size > 0) {
+      return (
+        <>
+          <button className="stage-btn stage-btn-respin" onClick={redrawAbsent}><Shuffle /> Undi ulang {absent.size} orang</button>
+          <button className="stage-btn stage-btn-ghost" onClick={() => setAbsent(NONE)}><Undo2 /> Batal</button>
+        </>
+      );
+    }
+    if (nextRound) {
+      return (
+        <button className="stage-btn stage-btn-next" onClick={() => goTo(nextRound.id)}>
+          {nextRound.session === round.session
+            ? <>Hadiah berikutnya <ChevronRight /></>
+            : <>Lanjut ke {nextRound.session} <ArrowRight /></>}
+        </button>
+      );
+    }
+    return rounds.every((r) => r.done) && (
+      <div className="spin-complete-msg"><Trophy /><span>Semua hadiah sudah diundi. Selamat kepada para pemenang!</span></div>
     );
   };
-
-  const isDrawn = (p) => winners.filter(w => w.prizeId === p.id).length >= p.quota;
 
   return (
     <div className="spin-page">
       <SpinStage
         settings={settings}
         participants={participants}
-        prize={activePrize}
-        prizes={prizesInSession.map(p => ({ id: p.id, name: p.name, done: isDrawn(p), active: p.id === activePrize?.id }))}
-        sessions={sessions.map(name => ({
+        busy={spinning}
+        round={round && {
+          id: round.id,
+          title: round.title,
+          session: round.session,
+          quota: round.slots.length,
+          prizes: round.prizes.map((p) => ({ id: p.id, name: p.name, image: p.image, quota: quotaOf(p) })),
+        }}
+        rounds={rounds.filter((r) => r.session === round.session).map((r) => ({ id: r.id, name: r.title, done: r.done, active: r === round }))}
+        sessions={sessions.map((name) => ({
           name,
-          active: name === currentSession,
-          done: allPrizes.filter(p => p.session === name).every(isDrawn),
+          active: name === round.session,
+          done: rounds.every((r) => r.session !== name || r.done),
         }))}
-        eligibleCount={eligibleParticipants.length}
-        names={currentNames}
+        eligibleCount={eligible.length}
+        slots={slots}
         slotFlags={slotFlags}
         warning={warning}
-        confetti={showWinEffect ? { phase: confettiPhase, cycle: confettiCycle } : null}
-        intro={showIntro ? {
-          auto: introAutoRun,
+        confetti={confetti}
+        intro={phase === 'intro' || phase === 'showcase' ? {
+          auto: phase === 'intro',
           count: introCount,
-          canStart: !isPrizeDrawn && !notEnoughParticipants,
+          canStart: canDraw,
           onStart: startFromIntro,
-          onClose: () => { setShowIntro(false); stopDrumRoll(); },
+          onClose: () => { setPhase('idle'); stopDrumRoll(); },
         } : null}
-        nav={allPrizes.length > 1 ? {
-          prev: isFirstPrize ? undefined : goPrevPrize,
-          next: isLastPrize ? undefined : goNextPrize,
-          disabled: spinning,
+        nav={rounds.length > 1 ? {
+          prev: index > 0 ? () => goTo(rounds[index - 1].id) : undefined,
+          next: nextRound ? () => goTo(nextRound.id) : undefined,
         } : null}
-        onSelectPrize={(id) => setPrizeIndex(allPrizes.findIndex(p => p.id === id))}
-        onSelectSession={goToSession}
-        onShowcase={triggerShowcase}
+        onSelectRound={goTo}
+        onSelectSession={(session) => goTo(rounds.find((r) => r.session === session).id)}
+        onShowcase={() => setPhase('showcase')}
         onToggleSlot={toggleAbsent}
         controls={renderControls()}
       />
