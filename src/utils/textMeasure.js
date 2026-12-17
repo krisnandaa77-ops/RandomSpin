@@ -1,36 +1,29 @@
 // Text widths in em, measured on a canvas so nothing has to be laid out in the DOM first.
-
-// Must match the fonts in styles/spin.css.
-export const STAGE_FONTS = {
-  title: "600 100px 'FuturaCyrillicDemi'",
-  bib: "800 100px 'Inter'",
-  name: "600 100px 'Inter'",
-};
+import { STAGE_FONTS } from '../config/stageFonts';
 
 const MAX_LINES = 3;
-const SAFETY = 1.04; // covers letter-spacing and rounding
+const SAFETY = 1.03; // covers rounding and kerning differences
 const cache = new Map();
 let context = null;
 
 export const clearTextCache = () => cache.clear();
 
+export const canvasFont = ({ family, weight }) => `${weight} 100px '${family}'`;
+
 const widthEm = (text, font) => {
   if (!context) context = document.createElement('canvas').getContext('2d');
-  context.font = `${font}, sans-serif`;
-  return (context.measureText(text).width / 100) * SAFETY;
+  context.font = `${canvasFont(font)}, sans-serif`;
+  return (context.measureText(text).width / 100) * SAFETY + text.length * Math.max(0, font.tracking);
 };
 
 // Narrowest box (in em) that holds `text` on 1, 2 and 3 lines, breaking only between words.
-export const lineWidths = (text, fontKey, letterSpacing = 0) => {
-  const key = `${fontKey}|${letterSpacing}|${text}`;
+export const lineWidths = (text, fontId) => {
+  const key = `${fontId}|${text}`;
   if (cache.has(key)) return cache.get(key);
 
-  const font = STAGE_FONTS[fontKey];
+  const font = STAGE_FONTS[fontId];
   const words = String(text).toUpperCase().trim().split(/\s+/);
-  const span = (from, to) => {
-    const part = words.slice(from, to).join(' ');
-    return widthEm(part, font) + part.length * letterSpacing;
-  };
+  const span = (from, to) => widthEm(words.slice(from, to).join(' '), font);
   const best = (from, lines) => {
     let result = span(from, words.length);
     if (lines === 1) return result;
@@ -48,12 +41,12 @@ export const lineWidths = (text, fontKey, letterSpacing = 0) => {
 
 // Widest requirement across all entries ({ name, bibNumber, label }), so the size stays put while
 // names are cycling.
-export const measureEntries = (entries) => {
+export const measureEntries = (entries, fontId) => {
   const result = { bib: 0, name: [0, 0, 0], label: 0 };
   for (const { name, bibNumber, label } of entries) {
-    if (bibNumber) result.bib = Math.max(result.bib, lineWidths(bibNumber, 'bib', 0.02)[0]);
-    if (name) lineWidths(name, 'name').forEach((w, i) => { result.name[i] = Math.max(result.name[i], w); });
-    if (label) result.label = Math.max(result.label, lineWidths(label, 'name')[0]);
+    if (bibNumber) result.bib = Math.max(result.bib, lineWidths(bibNumber, fontId)[0]);
+    if (name) lineWidths(name, fontId).forEach((w, i) => { result.name[i] = Math.max(result.name[i], w); });
+    if (label) result.label = Math.max(result.label, lineWidths(label, 'jakarta')[0]);
   }
   return result;
 };

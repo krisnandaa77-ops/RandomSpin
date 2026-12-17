@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Outlet, NavLink, Link } from 'react-router-dom';
-import { SlidersHorizontal, Gift, Users, Trophy, MonitorPlay, LayoutDashboard, ChevronsUpDown, LogOut, Check } from 'lucide-react';
+import { SlidersHorizontal, Palette, Gift, Users, Trophy, MonitorPlay, LayoutDashboard, ChevronsUpDown, LogOut, Check } from 'lucide-react';
 import PageTransition from '../../components/PageTransition';
 import { useStore } from '../../context/StoreContext';
 import { getTemplate } from '../../config/templates';
@@ -49,7 +49,8 @@ const AdminLayout = () => {
               <span className="rail-group">Persiapan</span>
               <RailLink to="/admin/participants" icon={Users} label="Peserta" count={participants.length} missing={!status.hasPeople} step={1} done={status.peopleDone} />
               <RailLink to="/admin/prizes" icon={Gift} label="Hadiah" count={prizes.length} missing={!status.hasPrizes} step={2} done={status.hasPrizes} />
-              <RailLink to="/admin/settings" icon={SlidersHorizontal} label="Pengaturan" step={3} done={status.ready} />
+              <RailLink to="/admin/settings" icon={SlidersHorizontal} label="Aturan" step={3} done={status.ready} />
+              <RailLink to="/admin/design" icon={Palette} label="Tampilan" step={4} done={status.ready} />
               <span className="rail-group">Hasil</span>
               <RailLink to="/admin/winners" icon={Trophy} label="Pemenang" count={winners.length} />
             </nav>

@@ -7,6 +7,7 @@ import AdminLayout from './pages/admin/AdminLayout';
 import Events from './pages/admin/Events';
 import Dashboard from './pages/admin/Dashboard';
 import Settings from './pages/admin/Settings';
+import Design from './pages/admin/Design';
 import Prizes from './pages/admin/Prizes';
 import Participants from './pages/admin/Participants';
 import Winners from './pages/admin/Winners';
@@ -50,6 +51,7 @@ function App() {
               <Route path="participants" element={<Participants />} />
               <Route path="prizes" element={<Prizes />} />
               <Route path="settings" element={<Settings />} />
+              <Route path="design" element={<Design />} />
               <Route path="winners" element={<Winners />} />
             </Route>
           </Route>

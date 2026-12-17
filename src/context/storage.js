@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { normalizeSettings } from '../config/settings';
+import { normalizeLook } from '../config/looks';
 
 // Small observable wrapper around localStorage, kept in sync between browser tabs.
 
@@ -12,10 +13,12 @@ const NORMALIZE = {
   prizes: list,
   winners: list,
   settings: normalizeSettings,
+  looks: (value) => list(value).map((saved) => ({ ...saved, look: normalizeLook(saved.look) })),
 };
 
 export const STORAGE_ERROR = 'spin-storage-error';
 export const EVENTS_KEY = 'spin_events';
+export const LOOKS_KEY = 'spin_templates'; // the user's own stage templates, shared by all events
 
 // Data from before events existed lives on under its old keys, as this event.
 export const LEGACY_EVENT_ID = 'utama';

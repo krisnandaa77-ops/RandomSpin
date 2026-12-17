@@ -25,7 +25,7 @@ const migrate = () => {
     const useBib = [...participants, ...winners].some((p) => p?.bibNumber);
     const template = getTemplate(useBib ? 'run' : 'raffle');
     const { theme, progressStyle } = template.settings;
-    const look = useBib || saved?.backgroundUrl ? {} : { overlayOpacity: 0, backgroundBlur: 0 };
+    const look = saved?.backgroundUrl ? {} : { overlayOpacity: 0, backgroundBlur: 0 };
     const settings = normalizeSettings({ ...convertLegacySettings(saved || {}), ...look, theme, progressStyle, useBib });
     if (saved?.adminPin) window.localStorage.setItem('spin_admin_pin', saved.adminPin);
     window.localStorage.setItem(keyFor(LEGACY_EVENT_ID, 'settings'), JSON.stringify(settings));

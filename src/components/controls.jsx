@@ -32,11 +32,11 @@ export const SwitchRow = ({ checked, onChange, title, hint }) => (
 );
 
 // Pick one of a few short options.
-export const Segmented = ({ label, options, value, onChange }) => {
+export const Segmented = ({ label, hideLabel, options, value, onChange }) => {
   const id = useId();
   return (
     <div className="field">
-      <span id={id} className="field-label">{label}</span>
+      <span id={id} className={hideLabel ? 'sr-only' : 'field-label'}>{label}</span>
       <div className="segmented" role="group" aria-labelledby={id}>
         {options.map((option) => (
           <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}>

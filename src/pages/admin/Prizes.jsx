@@ -144,7 +144,7 @@ const Prizes = () => {
           <div className="row-actions">
             <button type="button" className={`btn ${participants.length > 0 ? 'btn-primary' : ''}`} onClick={addNew}><Plus size={18} /> Tambah hadiah</button>
             {participants.length > 0
-              ? <NextStep to="/admin/settings" label="Pengaturan" />
+              ? <NextStep to="/admin/settings" label="Aturan" />
               : <NextStep to="/admin/participants" label="Peserta" urgent />}
           </div>
         )}

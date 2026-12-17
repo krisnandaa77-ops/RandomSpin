@@ -8,7 +8,6 @@ import SpinStage from './SpinStage';
 import SpinProgress from './SpinProgress';
 
 const SWAP_MS = 50; // how often the cycling names change
-const LOCK_MS = 800; // after "Berhenti": final names pulse this long before they are recorded
 const INTRO_SECONDS = 3;
 const NONE = new Set();
 
@@ -43,6 +42,7 @@ const SpinScreen = () => {
   const [introCount, setIntroCount] = useState(INTRO_SECONDS);
   const [absent, setAbsent] = useState(NONE); // slot indexes marked as not present
   const [rolling, setRolling] = useState(null); // slot index -> participant shown while spinning
+  const [fresh, setFresh] = useState(NONE); // slot indexes just drawn, revealed one after another
   const [progress, setProgress] = useState(0);
   const drawRef = useRef(null); // the draw in progress, see beginDraw
 
@@ -64,7 +64,6 @@ const SpinScreen = () => {
     const draw = drawRef.current;
     if (draw) {
       cancelAnimationFrame(draw.frame);
-      clearTimeout(draw.lockTimer);
       drawRef.current = null;
     }
     stopDrumRoll();
@@ -75,6 +74,7 @@ const SpinScreen = () => {
     if (spinning) return;
     setPhase('idle');
     setAbsent(NONE);
+    setFresh(NONE);
     setRoundId(id);
   };
 
@@ -104,6 +104,7 @@ const SpinScreen = () => {
       return next;
     });
     setRolling(null);
+    setFresh(new Set(picks.map((pick) => pick.slotIndex)));
     setPhase('idle');
   };
 
@@ -128,6 +129,7 @@ const SpinScreen = () => {
     cancelDraw();
     drawRef.current = draw;
     setAbsent(NONE);
+    setFresh(NONE);
     setPhase('spinning');
     startDrumRoll();
 
@@ -148,13 +150,8 @@ const SpinScreen = () => {
     tick();
   };
 
-  // "Berhenti": show the final names right away, record them after a short pause.
   const stopDraw = () => {
-    const draw = drawRef.current;
-    if (!draw || draw.lockTimer) return;
-    cancelAnimationFrame(draw.frame);
-    setRolling(new Map(draw.picks.map((pick) => [pick.slotIndex, pick.person])));
-    draw.lockTimer = setTimeout(finishDraw, LOCK_MS);
+    if (drawRef.current) finishDraw();
   };
 
   const startSpin = () => {
@@ -196,6 +193,7 @@ const SpinScreen = () => {
   const toggleAbsent = (slotIndex) => {
     const next = new Set(absent);
     if (!next.delete(slotIndex)) next.add(slotIndex);
+    setFresh(NONE);
     setAbsent(next);
   };
 
@@ -220,6 +218,7 @@ const SpinScreen = () => {
       spinning: spinning && isTarget,
       locked: spinning && !isTarget && filled,
       winner: !spinning && filled && !absent.has(i),
+      fresh: !spinning && fresh.has(i),
       absent: !spinning && absent.has(i),
       interactive,
     };
@@ -252,7 +251,7 @@ const SpinScreen = () => {
     }
     if (!round.done) {
       return (
-        <button className="stage-btn stage-btn-start" style={{ backgroundColor: settings.btnColor || undefined }} onClick={startSpin}>
+        <button className="stage-btn stage-btn-start" onClick={startSpin}>
           <Shuffle /> Mulai acak
         </button>
       );
@@ -290,6 +289,7 @@ const SpinScreen = () => {
           title: round.title,
           session: round.session,
           quota: round.slots.length,
+          done: round.done,
           prizes: round.prizes.map((p) => ({ id: p.id, name: p.name, image: p.image, quota: quotaOf(p) })),
         }}
         rounds={rounds.filter((r) => r.session === round.session).map((r) => ({ id: r.id, name: r.title, done: r.done, active: r === round }))}

@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { getTemplate } from '../config/templates';
+import { pickLook } from '../config/looks';
 import { pruneMedia } from '../utils/mediaStore';
-import { EVENTS_KEY, keyFor, readStored, removeStored, useStored, writeStored } from './storage';
+import { EVENTS_KEY, LOOKS_KEY, keyFor, readStored, removeStored, useStored, writeStored } from './storage';
 import { migrateLegacyData } from './migrate';
 
 const ACTIVE_KEY = 'spin_active_event';
@@ -15,12 +16,13 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 
 export const eventData = (eventId, kind) => readStored(keyFor(eventId, kind), kind);
 
-// Removes uploaded files that no event refers to anymore.
+// Removes uploaded files that no event or saved template refers to anymore.
 const cleanUpMedia = () => {
   const refs = readStored(EVENTS_KEY, 'events').flatMap(({ id }) => {
     const { backgroundUrl, logoUrl } = eventData(id, 'settings');
     return [backgroundUrl, logoUrl, ...eventData(id, 'prizes').map((p) => p.image)];
   });
+  for (const { look } of readStored(LOOKS_KEY, 'looks')) refs.push(look.backgroundUrl, look.logoUrl);
   pruneMedia(refs).catch(console.error);
 };
 
@@ -30,6 +32,7 @@ migrateLegacyData();
 // in this browser is used. Each tab keeps its own choice.
 export const StoreProvider = ({ eventId, children }) => {
   const [events, setEvents] = useStored(EVENTS_KEY, 'events');
+  const [looks, setLooks] = useStored(LOOKS_KEY, 'looks');
   const [chosenId, setChosenId] = useState(() => window.localStorage.getItem(ACTIVE_KEY));
 
   const currentEvent = events.find((e) => e.id === (eventId ?? chosenId)) || null;
@@ -52,8 +55,8 @@ export const StoreProvider = ({ eventId, children }) => {
     return created;
   }, [setEvents]);
 
-  const createEvent = useCallback((templateId, name) => {
-    const created = addEvent({ name, template: templateId }, { settings: getTemplate(templateId).settings });
+  const createEvent = useCallback((templateId, name, look) => {
+    const created = addEvent({ name, template: templateId }, { settings: { ...getTemplate(templateId).settings, ...look } });
     selectEvent(created.id);
     return created;
   }, [addEvent, selectEvent]);
@@ -74,14 +77,24 @@ export const StoreProvider = ({ eventId, children }) => {
     cleanUpMedia();
   }, [setEvents]);
 
+  // A template saved under an existing name replaces it. Returns false when storage is full.
+  const saveLook = useCallback((name, settings) => setLooks((prev) => {
+    const saved = { id: prev.find((l) => l.name === name)?.id ?? newId(), name, look: pickLook(settings) };
+    return [...prev.filter((l) => l.id !== saved.id), saved];
+  }), [setLooks]);
+
+  // Its uploaded files stay until the next clean-up: an open draft may be using them.
+  const deleteLook = useCallback((lookId) => setLooks((prev) => prev.filter((l) => l.id !== lookId)), [setLooks]);
+
   const value = useMemo(() => ({
     events, currentEvent, selectEvent, createEvent, duplicateEvent, renameEvent, deleteEvent, cleanUpMedia,
+    looks, saveLook, deleteLook,
     participants, setParticipants,
     prizes, setPrizes,
     winners, setWinners,
     settings, setSettings,
   }), [
-    events, currentEvent, selectEvent, createEvent, duplicateEvent, renameEvent, deleteEvent,
+    events, currentEvent, selectEvent, createEvent, duplicateEvent, renameEvent, deleteEvent, looks, saveLook, deleteLook,
     participants, setParticipants, prizes, setPrizes, winners, setWinners, settings, setSettings,
   ]);
 

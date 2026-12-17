@@ -10,7 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "framer-motion": "^13.1.0",
+    "@fontsource/league-gothic": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
+    "@fontsource/saira-extra-condensed": "^5.3.1",
     "lucide-react": "^1.16.0",
     "papaparse": "^5.5.3",
     "react": "^19.2.6",

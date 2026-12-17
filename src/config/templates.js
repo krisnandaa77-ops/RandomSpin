@@ -1,9 +1,9 @@
 import { DEFAULT_SETTINGS } from './settings';
-import { STAGE_THEMES } from './stageThemes';
+import { themeLook } from './looks';
 
 const build = (settings) => ({
   ...DEFAULT_SETTINGS,
-  ...STAGE_THEMES[settings.theme].veil,
+  ...themeLook(settings.theme),
   ...settings,
 });
 
@@ -15,7 +15,7 @@ export const TEMPLATES = [
     data: 'Nomor BIB dan nama',
     description: 'Nomor BIB tampil besar, nama di bawahnya. Hadiah diundi satu per satu.',
     sampleCount: 3,
-    settings: build({ theme: 'run', useBib: true, progressStyle: 'runner' }),
+    settings: build({ theme: 'bib', useBib: true }),
   },
   {
     id: 'cfd',
@@ -23,7 +23,7 @@ export const TEMPLATES = [
     data: 'Nama saja',
     description: '10 sampai 20 pemenang keluar sekaligus, dengan satu hadiah yang sama atau hadiah berbeda-beda.',
     sampleCount: 15,
-    settings: build({ title: 'UNDIAN CFD', theme: 'cfd', drawMode: 'session', numbered: true }),
+    settings: build({ title: 'UNDIAN CFD', theme: 'kupon', drawMode: 'session', numbered: true }),
   },
   {
     id: 'raffle',
@@ -31,7 +31,7 @@ export const TEMPLATES = [
     data: 'Nama saja',
     description: 'Nama pemenang tampil sangat besar. Cocok untuk 1 sampai 5 pemenang tiap hadiah.',
     sampleCount: 1,
-    settings: build({ theme: 'plain' }),
+    settings: build({ theme: 'lampu' }),
   },
 ];
 

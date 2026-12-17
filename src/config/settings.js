@@ -1,4 +1,5 @@
 // Per-event settings: defaults, validation and conversion of older saves.
+import { STAGE_THEMES, THEME_ALIASES, DEFAULT_THEME } from './stageThemes';
 
 export const DEFAULT_SETTINGS = {
   title: 'UNDIAN DOORPRIZE',
@@ -8,7 +9,8 @@ export const DEFAULT_SETTINGS = {
   useBib: false, // participants have a BIB number next to their name
   drawMode: 'prize', // 'prize' = one spin per prize | 'session' = all prizes of a session in one spin
 
-  theme: 'plain', // see config/stageThemes.js
+  theme: DEFAULT_THEME, // see config/stageThemes.js
+  font: '', // see config/stageFonts.js, '' = the theme's own
   progressStyle: 'bar', // 'bar' | 'runner'
   numbered: false, // show 1, 2, 3... in front of the winners
   gridColumns: 0, // 0 = automatic
@@ -28,14 +30,17 @@ export const DEFAULT_SETTINGS = {
   logoUrl: '', // additionally 'none' = no logo
 
   // Colours: '' = follow the theme.
+  colorMain: '', // panels, signs and accents
+  colorBase: '', // behind everything
+  slotBg: '',
+  slotText: '',
+  slotBorder: '',
   titleColor: '',
   prizeTextColor: '',
-  slotText: '',
-  slotBg: '',
-  slotBorder: '',
-  spinShadowColor: '',
   btnColor: '',
 };
+
+export const COLOR_KEYS = ['colorMain', 'colorBase', 'slotBg', 'slotText', 'slotBorder', 'titleColor', 'prizeTextColor', 'btnColor'];
 
 export const MIN_SCREEN = 64;
 export const MAX_SCREEN = 16384;
@@ -59,6 +64,11 @@ export const SCREEN_PRESETS = [
 
 export const normalizeSettings = (saved) => {
   const next = { ...DEFAULT_SETTINGS, ...(saved && typeof saved === 'object' ? saved : {}) };
+  if (THEME_ALIASES[next.theme]) {
+    next.theme = THEME_ALIASES[next.theme];
+    if (!next.backgroundUrl) Object.assign(next, STAGE_THEMES[next.theme].veil);
+  }
+  if (!STAGE_THEMES[next.theme]) next.theme = DEFAULT_THEME;
   if (next.screenMode !== 'custom') next.screenMode = 'auto';
   if (!isValidScreenSide(next.screenWidth)) next.screenWidth = DEFAULT_SETTINGS.screenWidth;
   if (!isValidScreenSide(next.screenHeight)) next.screenHeight = DEFAULT_SETTINGS.screenHeight;
@@ -72,7 +82,6 @@ const LEGACY_COLORS = {
   slotText: ['#ffffff'],
   slotBg: ['rgba(30, 41, 59, 0.8)'],
   slotBorder: ['rgba(255, 255, 255, 0.2)'],
-  spinShadowColor: ['#000000'],
   btnColor: ['#10b981'],
 };
 
@@ -85,6 +94,7 @@ export const convertLegacySettings = (saved) => {
   for (const [key, values] of Object.entries(LEGACY_COLORS)) {
     if (values.includes(next[key])) next[key] = '';
   }
+  delete next.spinShadowColor;
   delete next.columns;
   delete next.activeSession;
   return next;

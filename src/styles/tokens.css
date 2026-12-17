@@ -63,6 +63,7 @@
   --hit: 44px;
 
   --color-screen-off: oklch(0% 0 0); /* unlit LED around a stage preview */
+  --color-hairline: oklch(25% 0.035 18 / 0.12); /* edge of a colour sample on any ground */
   --shadow-panel: 0 1px 3px oklch(25% 0.035 18 / 0.06);
   --shadow-toast: 0 6px 24px oklch(25% 0.035 18 / 0.16);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
