@@ -1,460 +1,343 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useStore } from '../../context/StoreContext';
-import { Palette, Eye, Save, Loader2, Upload } from 'lucide-react';
+import { Palette, Eye, Save, Loader2, Upload, Monitor, Image as ImageIcon, BadgeCheck, LayoutGrid, Trash2 } from 'lucide-react';
 import { useToast } from '../../components/Toast';
-import bgLandscapeDefault from '../../assets/bg-landscape.png';
-import bgPortraitDefault from '../../assets/bg-potrait.png';
+import { DEFAULT_SETTINGS, SCREEN_PRESETS, MIN_SCREEN, MAX_SCREEN, isValidScreenSide } from '../../config/settings';
+import { saveMedia, pruneMedia, checkPlayable } from '../../utils/mediaStore';
+import StagePreview from './StagePreview';
 
-const isVideo = (url) => url && (typeof url === 'string') && (url.startsWith('data:video/') || /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url));
+const MB = 1024 * 1024;
+const MAX_IMAGE = 25 * MB;
+const MAX_VIDEO = 200 * MB;
 
-const ColorInput = ({ label, name, value, onChange }) => (
+const NUMERIC_FIELDS = new Set(['spinDuration', 'gridColumns', 'overlayOpacity', 'backgroundBlur']);
+
+const FIT_OPTIONS = [
+  { value: 'cover', label: 'Penuhi layar' },
+  { value: 'contain', label: 'Utuh' },
+  { value: 'fill', label: 'Tarik' },
+];
+const FIT_HINTS = {
+  cover: 'Background memenuhi layar. Bagian tepi bisa terpotong bila rasionya berbeda.',
+  contain: 'Seluruh gambar terlihat. Sisa layar menjadi hitam bila rasionya berbeda.',
+  fill: 'Gambar ditarik mengikuti ukuran layar. Bisa terlihat gepeng bila rasionya berbeda.',
+};
+const POSITION_OPTIONS = [
+  { value: 'center', label: 'Tengah' },
+  { value: 'top', label: 'Atas' },
+  { value: 'bottom', label: 'Bawah' },
+  { value: 'left', label: 'Kiri' },
+  { value: 'right', label: 'Kanan' },
+];
+
+const COLOR_FIELDS = [
+  ['titleColor', 'Warna Judul', '#ffffff'],
+  ['prizeTextColor', 'Warna Teks Hadiah', '#ffffff'],
+  ['slotText', 'Warna Teks Slot', '#ffffff'],
+  ['slotBg', 'Warna Background Slot', '#1e293b'],
+  ['slotBorder', 'Warna Border Slot', '#ffffff'],
+  ['spinShadowColor', 'Warna Shadow Slot', '#000000'],
+  ['btnColor', 'Warna Tombol Mulai', '#10b981'],
+];
+
+const ColorInput = ({ label, name, value, fallback, onChange }) => (
   <div className="color-field">
     <label className="form-label">{label}</label>
     <div className="color-input-row">
-      <input 
-        type="color" 
-        name={name}
-        value={value}
-        onChange={onChange}
-        className="color-picker"
-      />
-      <input 
-        type="text" 
-        name={name}
-        value={value}
-        onChange={onChange}
-        className="form-input color-text"
-      />
+      {/* The native picker only understands #rrggbb, the text box accepts any CSS color. */}
+      <input type="color" name={name} value={/^#[0-9a-f]{6}$/i.test(value) ? value : fallback} onChange={onChange} className="color-picker" />
+      <input type="text" name={name} value={value} onChange={onChange} className="form-input color-text" />
     </div>
   </div>
 );
 
+const Segmented = ({ options, value, onChange }) => (
+  <div className="segmented">
+    {options.map((o) => (
+      <button key={o.value} type="button" className={value === o.value ? 'active' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
+    ))}
+  </div>
+);
+
+const UploadBox = ({ accept, busy, title, hint, onFile }) => {
+  const [dragging, setDragging] = useState(false);
+  const pick = (file) => { if (file && !busy) onFile(file); };
+  return (
+    <label
+      className={`upload-drop ${dragging ? 'dragging' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); pick(e.dataTransfer.files[0]); }}
+    >
+      {busy ? <Loader2 size={24} className="animate-spin" /> : <Upload size={24} />}
+      <strong>{busy ? 'Memproses file...' : title}</strong>
+      <span>{hint}</span>
+      <input type="file" accept={accept} disabled={busy} onChange={(e) => { pick(e.target.files[0]); e.target.value = ''; }} />
+    </label>
+  );
+};
+
+const PresetShape = ({ width, height }) => {
+  const scale = 28 / Math.max(width, height);
+  return <span className="preset-shape"><span style={{ width: Math.max(6, width * scale), height: Math.max(6, height * scale) }} /></span>;
+};
+
 const Settings = () => {
-  const { settings: globalSettings, setSettings: setGlobalSettings, prizes, participants, winners } = useStore();
+  const { settings: savedSettings, setSettings: setSavedSettings, prizes, participants } = useStore();
   const { toast } = useToast();
 
-  const [settings, setSettings] = useState(() => ({ ...globalSettings }));
-  const [isProcessingBg, setIsProcessingBg] = useState(false);
+  const [settings, setSettings] = useState(savedSettings);
+  const [busy, setBusy] = useState(''); // field being uploaded
 
-  useEffect(() => {
-    setSettings({ ...globalSettings });
-  }, [globalSettings]);
+  useEffect(() => { setSettings(savedSettings); }, [savedSettings]);
 
-  const handleSave = () => {
-    try {
-      // Uji simpan ke localStorage untuk memverifikasi kapasitas penyimpanan browser (maks ~5MB)
-      window.localStorage.setItem('spin_settings', JSON.stringify(settings));
-      setGlobalSettings(settings);
-      toast.success('Pengaturan berhasil disimpan!');
-    } catch (error) {
-      console.error(error);
-      if (error && (error.name === 'QuotaExceededError' || error.name === 'NS_ERROR_DOM_QUOTA_REACHED' || error.message?.toLowerCase().includes('quota'))) {
-        toast.error('Gagal menyimpan! Ukuran file background terlalu besar untuk penyimpanan browser. Mohon gunakan file di bawah 3.5 MB.');
-      } else {
-        toast.error('Gagal menyimpan pengaturan: ' + (error.message || 'Terjadi kesalahan'));
-      }
-    }
-  };
+  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  const custom = settings.screenMode === 'custom';
+  const sizeValid = isValidScreenSide(settings.screenWidth) && isValidScreenSide(settings.screenHeight);
+
+  const update = (patch) => setSettings((prev) => ({ ...prev, ...patch }));
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setSettings((prev) => ({
-      ...prev,
-      [name]: name === 'spinDuration' || name === 'columns' ? Number(value) 
-            : name === 'overlayOpacity' ? parseFloat(value) 
-            : value,
-    }));
+    update({ [name]: NUMERIC_FIELDS.has(name) ? Number(value) : value });
   };
 
-  const handleBackgroundUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const maxSizeBytes = 3.5 * 1024 * 1024; // 3.5 MB
-      if (file.size > maxSizeBytes) {
-        toast.error('Ukuran file terlalu besar! Maksimal 3.5 MB agar tidak memenuhi kapasitas memori browser.');
-        e.target.value = '';
-        return;
-      }
+  const handleSize = (e) => {
+    const { name, value } = e.target;
+    update({ screenMode: 'custom', [name]: value === '' ? '' : Number(value) });
+  };
 
-      setIsProcessingBg(true);
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setSettings((prev) => ({
-          ...prev,
-          backgroundUrl: reader.result,
-        }));
-        setIsProcessingBg(false);
-        toast.success('Background dimuat! Klik Simpan Pengaturan untuk menerapkan perubahan.');
-      };
-      reader.onerror = () => {
-        setIsProcessingBg(false);
-        toast.error('Gagal membaca file background.');
-      };
-      reader.readAsDataURL(file);
+  const handleSave = () => {
+    if (custom && !sizeValid) {
+      toast.error(`Lebar dan tinggi layar harus berupa angka bulat ${MIN_SCREEN} sampai ${MAX_SCREEN} piksel.`, { title: 'Ukuran layar belum benar' });
+      return;
+    }
+    const next = {
+      ...settings,
+      spinDuration: Math.max(1, settings.spinDuration || DEFAULT_SETTINGS.spinDuration),
+      screenWidth: isValidScreenSide(settings.screenWidth) ? settings.screenWidth : savedSettings.screenWidth,
+      screenHeight: isValidScreenSide(settings.screenHeight) ? settings.screenHeight : savedSettings.screenHeight,
+    };
+    try {
+      // Write once up front so a full localStorage surfaces here instead of being lost silently.
+      window.localStorage.setItem('spin_settings', JSON.stringify(next));
+    } catch (error) {
+      console.error(error);
+      toast.error('Penyimpanan browser penuh. Kurangi jumlah atau ukuran gambar hadiah, lalu simpan lagi.', { title: 'Gagal menyimpan' });
+      return;
+    }
+    setSavedSettings(next);
+    pruneMedia([next.backgroundUrl, next.logoUrl]).catch(console.error);
+    toast.success('Pengaturan berhasil disimpan!');
+  };
+
+  const handleUpload = async (field, file) => {
+    const isVideo = file.type.startsWith('video/');
+    const allowed = file.type.startsWith('image/') || (field === 'backgroundUrl' && isVideo);
+    if (!allowed) {
+      toast.error(field === 'logoUrl' ? 'Logo harus berupa file gambar.' : 'File harus berupa gambar atau video.');
+      return;
+    }
+    const limit = isVideo ? MAX_VIDEO : MAX_IMAGE;
+    if (file.size > limit) {
+      toast.error(`Ukuran file ${(file.size / MB).toFixed(1)} MB. Maksimal ${limit / MB} MB untuk ${isVideo ? 'video' : 'gambar'}.`, { title: 'File terlalu besar' });
+      return;
+    }
+    setBusy(field);
+    try {
+      await checkPlayable(file);
+      update({ [field]: await saveMedia(file) });
+    } catch (error) {
+      console.error(error);
+      if (error.message === 'unsupported') {
+        toast.error('Browser tidak bisa menampilkan file ini. Gunakan JPG, PNG, WEBP, MP4 (H.264), atau WEBM.', { title: 'Format tidak didukung' });
+      } else {
+        toast.error('File tidak bisa disimpan di browser ini. Pastikan ruang disk cukup dan tidak memakai mode penyamaran.', { title: 'Upload gagal' });
+      }
+    } finally {
+      setBusy('');
     }
   };
 
-  const effectiveBackgroundUrl = settings.backgroundUrl || (settings.screenMode === 'portrait' ? bgPortraitDefault : bgLandscapeDefault);
-
-  // Preview data
-  const sampleNames = ['Budi Santoso', 'Aisyah Putri', 'Rizky Maulana', 'Dewi Lestari', 'Ahmad Fauzi', 'Siti Nurhaliza'];
-  const previewSlots = Math.min(settings.columns || 3, 6);
-  const previewNames = sampleNames.slice(0, previewSlots);
-
-  // Get first prize for preview info
-  const firstPrize = prizes.length > 0 ? prizes[0] : null;
+  // While a size is being typed it can be briefly invalid; keep previewing the last saved one.
+  const previewSettings = sizeValid ? settings : { ...settings, screenWidth: savedSettings.screenWidth, screenHeight: savedSettings.screenHeight };
 
   return (
     <div>
       <div className="glass-card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
-          <h2 style={{ margin: 0 }}>Pengaturan Sistem</h2>
-          <button 
-            className="btn btn-primary" 
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 24px', fontSize: '1rem', fontWeight: 700 }}
-            onClick={handleSave}
-          >
-            <Save size={18} /> Simpan Pengaturan
-          </button>
-        </div>
-        
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
-          {/* Left Column - Basic Settings */}
-          <div>
-            <div className="form-group">
-              <label className="form-label">Judul Undian</label>
-              <input 
-                type="text" 
-                name="title"
-                value={settings.title} 
-                onChange={handleChange}
-                className="form-input" 
-                placeholder="Contoh: UNDIAN DOORPRIZE"
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Sesi Aktif</label>
-              <input 
-                type="text" 
-                name="activeSession"
-                value={settings.activeSession} 
-                onChange={handleChange}
-                className="form-input" 
-                placeholder="Contoh: Sesi 1"
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Durasi Acak (Detik)</label>
-              <input 
-                type="number" 
-                name="spinDuration"
-                value={settings.spinDuration} 
-                onChange={handleChange}
-                className="form-input" 
-                min="1"
-              />
-              <small style={{ color: 'var(--text-muted)' }}>*Lama nama diacak sebelum berhenti perlahan.</small>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Jumlah Kolom Tampilan Layar Utama</label>
-              <input 
-                type="number" 
-                name="columns"
-                value={settings.columns} 
-                onChange={handleChange}
-                className="form-input" 
-                min="1"
-                max="10"
-              />
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Ukuran Layar</label>
-              <div style={{ display: 'flex', gap: '12px' }}>
-                <button
-                  type="button"
-                  className={`btn ${settings.screenMode !== 'portrait' ? 'btn-primary' : 'btn-secondary'}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setSettings(prev => ({ ...prev, screenMode: 'landscape' }))}
-                >
-                  Landscape (Standar)
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${settings.screenMode === 'portrait' ? 'btn-primary' : 'btn-secondary'}`}
-                  style={{ flex: 1 }}
-                  onClick={() => setSettings(prev => ({ ...prev, screenMode: 'portrait' }))}
-                >
-                  Portrait 768x1024 (Videotron)
-                </button>
-              </div>
-              <small style={{ color: 'var(--text-muted)', marginTop: '6px', display: 'block' }}>
-                {settings.screenMode === 'portrait'
-                  ? '📺 Layar terkunci ke rasio 768x1024 (videotron), tampilan menyesuaikan otomatis di layar mana pun.'
-                  : '🖥️ Layar mengikuti ukuran jendela/monitor biasa (TV, proyektor, laptop).'}
-              </small>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label">Validasi Pemenang Duplikat</label>
-              <div className="toggle-row" onClick={() => setSettings(prev => ({ ...prev, allowDuplicate: !prev.allowDuplicate }))}>
-                <div className={`toggle-switch ${settings.allowDuplicate ? 'active' : ''}`}>
-                  <div className="toggle-knob" />
-                </div>
-                <span style={{ color: 'var(--text-main)', fontSize: '14px' }}>
-                  {settings.allowDuplicate ? 'Boleh menang lebih dari 1x' : 'Hanya boleh menang 1x'}
-                </span>
-              </div>
-              <small style={{ color: 'var(--text-muted)', marginTop: '6px', display: 'block' }}>
-                {settings.allowDuplicate 
-                  ? '⚠️ Peserta yang sudah menang bisa menang lagi di hadiah lain.' 
-                  : '✅ Peserta yang sudah menang akan otomatis dikeluarkan dari undian berikutnya.'}
-              </small>
-            </div>
+        <h2 style={{ marginBottom: 20 }}>Pengaturan Undian</h2>
+        <div className="settings-two">
+          <div className="form-group">
+            <label className="form-label">Judul Undian</label>
+            <input type="text" name="title" value={settings.title} onChange={handleChange} className="form-input" placeholder="Contoh: UNDIAN DOORPRIZE" />
           </div>
-
-          {/* Right Column - Background */}
-          <div>
-            <div className="form-group">
-              <label className="form-label">Background Layar (Foto / Video Looping)</label>
-              <div style={{
-                width: '100%',
-                height: '200px',
-                border: '2px dashed var(--border-color)',
-                borderRadius: 'var(--radius-md)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: '12px',
-                position: 'relative',
-                overflow: 'hidden',
-                backgroundImage: (!isVideo(settings.backgroundUrl) && settings.backgroundUrl) ? `url(${settings.backgroundUrl})` : 'none',
-                backgroundSize: 'cover',
-                backgroundPosition: 'center'
-              }}>
-                {isVideo(settings.backgroundUrl) && (
-                  <video 
-                    key={typeof settings.backgroundUrl === 'string' ? settings.backgroundUrl.substring(0, 80) : 'bg-1'}
-                    src={settings.backgroundUrl} 
-                    autoPlay 
-                    loop 
-                    muted 
-                    playsInline 
-                    onLoadedData={(e) => { e.target.play().catch(() => {}); }}
-                    onCanPlay={(e) => { e.target.play().catch(() => {}); }}
-                    style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', top: 0, left: 0 }} 
-                  />
-                )}
-                {!settings.backgroundUrl && !isProcessingBg && <span style={{ color: 'var(--text-muted)' }}>Belum ada background</span>}
-                {isProcessingBg && (
-                  <div style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(3, 7, 18, 0.75)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#ffffff', gap: '10px', zIndex: 10 }}>
-                    <Loader2 size={32} className="animate-spin" />
-                    <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Memproses file...</span>
-                  </div>
-                )}
-              </div>
-              
-              <label className="btn btn-secondary" style={{ width: '100%', opacity: isProcessingBg ? 0.7 : 1, cursor: isProcessingBg ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                {isProcessingBg ? (
-                  <>
-                    <Loader2 size={18} className="animate-spin" />
-                    Memproses...
-                  </>
-                ) : (
-                  <>
-                    <Upload size={18} />
-                    Upload Foto atau Video (Looping)
-                  </>
-                )}
-                <input type="file" accept="image/*,video/*" onChange={handleBackgroundUpload} disabled={isProcessingBg} style={{ display: 'none' }} />
-              </label>
-              
-              <small style={{ color: 'var(--text-muted)', marginTop: '8px', display: 'block', fontSize: '0.8rem', lineHeight: '1.4' }}>
-                💡 Disarankan ukuran maksimal <b>3.5 MB</b> (MP4/WEBM untuk video looping, PNG/JPG untuk foto) agar penyimpanan browser tetap optimal.
-              </small>
-              
-              {settings.backgroundUrl && (
-                <button 
-                  className="btn btn-danger" 
-                  style={{ width: '100%', marginTop: '12px' }}
-                  onClick={() => setSettings(prev => ({ ...prev, backgroundUrl: '' }))}
-                  disabled={isProcessingBg}
-                >
-                  Hapus Background
-                </button>
-              )}
+          <div className="form-group">
+            <label className="form-label">Sesi Aktif</label>
+            <input type="text" name="activeSession" value={settings.activeSession} onChange={handleChange} className="form-input" placeholder="Contoh: Sesi 1" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Durasi Acak (Detik)</label>
+            <input type="number" name="spinDuration" value={settings.spinDuration} onChange={handleChange} className="form-input" min="1" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Validasi Pemenang Duplikat</label>
+            <div className="toggle-row" onClick={() => update({ allowDuplicate: !settings.allowDuplicate })}>
+              <div className={`toggle-switch ${settings.allowDuplicate ? 'active' : ''}`}><div className="toggle-knob" /></div>
+              <span style={{ fontSize: 14 }}>{settings.allowDuplicate ? 'Boleh menang lebih dari 1x' : 'Hanya boleh menang 1x'}</span>
             </div>
-
-            <div className="form-group">
-              <label className="form-label">Overlay Opacity</label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <input 
-                  type="range" 
-                  name="overlayOpacity"
-                  value={settings.overlayOpacity || 0.4}
-                  onChange={handleChange}
-                  min="0" max="0.9" step="0.05"
-                  style={{ flex: 1, accentColor: 'var(--primary)' }}
-                />
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', minWidth: '40px' }}>
-                  {Math.round((settings.overlayOpacity || 0.4) * 100)}%
-                </span>
-              </div>
-              <small style={{ color: 'var(--text-muted)' }}>*Tingkat gelap overlay di atas background.</small>
-            </div>
+            <small className="settings-hint">
+              {settings.allowDuplicate
+                ? 'Peserta yang sudah menang bisa menang lagi di hadiah lain.'
+                : 'Peserta yang sudah menang otomatis dikeluarkan dari undian berikutnya.'}
+            </small>
           </div>
         </div>
       </div>
 
-      {/* === Color / Theme Settings === */}
-      <div className="glass-card" style={{ marginTop: '24px' }}>
-        <h2 style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Palette size={22} /> Pengaturan Warna & Tema
-        </h2>
-        
-        <div className="color-grid">
-          <ColorInput 
-            label="Warna Judul" 
-            name="titleColor" 
-            value={settings.titleColor || '#ffffff'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Teks Slot" 
-            name="slotText" 
-            value={settings.slotText || '#ffffff'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Border Slot" 
-            name="slotBorder" 
-            value={settings.slotBorder || '#ffffff'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Background Slot" 
-            name="slotBg" 
-            value={settings.slotBg || '#1e293b'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Tombol Mulai" 
-            name="btnColor" 
-            value={settings.btnColor || '#10b981'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Teks Hadiah" 
-            name="prizeTextColor" 
-            value={settings.prizeTextColor || '#ffffff'} 
-            onChange={handleChange} 
-          />
-          <ColorInput 
-            label="Warna Shadow Slot" 
-            name="spinShadowColor" 
-            value={settings.spinShadowColor || '#000000'} 
-            onChange={handleChange} 
-          />
-        </div>
-
-        {/* Save Action Bar */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '24px' }}>
-          <button 
-            className="btn btn-primary" 
-            style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 32px', fontSize: '1.05rem', fontWeight: 700, borderRadius: '999px', boxShadow: '0 4px 20px rgba(16, 185, 129, 0.4)' }}
-            onClick={handleSave}
-          >
-            <Save size={20} /> Simpan Semua Pengaturan
-          </button>
-        </div>
-      </div>
-
-      {/* === LIVE PREVIEW === */}
-      <div className="glass-card" style={{ marginTop: '24px' }}>
-        <h2 style={{ marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Eye size={22} /> Live Preview
-        </h2>
-
-        <div className="preview-frame">
-          {/* Preview Container */}
-          <div 
-            className="preview-spin"
-            style={{ 
-              position: 'relative',
-              overflow: 'hidden',
-              backgroundImage: (!isVideo(effectiveBackgroundUrl) && effectiveBackgroundUrl) ? `url(${effectiveBackgroundUrl})` : 'none',
-              backgroundColor: effectiveBackgroundUrl ? 'transparent' : '#0f172a',
-            }}
-          >
-            {isVideo(effectiveBackgroundUrl) && (
-              <video
-                key={typeof effectiveBackgroundUrl === 'string' ? effectiveBackgroundUrl.substring(0, 80) : 'bg-2'}
-                src={effectiveBackgroundUrl}
-                autoPlay 
-                loop 
-                muted 
-                playsInline 
-                onLoadedData={(e) => { e.target.play().catch(() => {}); }}
-                onCanPlay={(e) => { e.target.play().catch(() => {}); }}
-                style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover', zIndex: 0 }} 
-              />
-            )}
-            {/* Overlay */}
-            <div 
-              className="preview-overlay"
-              style={{ backgroundColor: `rgba(0, 0, 0, ${settings.overlayOpacity || 0.4})`, zIndex: 1 }}
-            />
-
-            {/* Content */}
-            <div className="preview-content">
-              {/* Title */}
-              <h3 
-                className="preview-title"
-                style={{ color: settings.titleColor || '#ffffff' }}
-              >
-                {settings.title || 'UNDIAN DOORPRIZE'}
-              </h3>
-
-              {/* Prize Info */}
-              {firstPrize && (
-                <div className="preview-prize-info" style={{ color: settings.prizeTextColor || '#ffffff' }}>
-                  🎁 {firstPrize.name} — {firstPrize.session} • {firstPrize.quota} Pemenang
-                </div>
-              )}
-
-              {/* Slots Grid */}
-              <div 
-                className="preview-grid"
-                style={{ gridTemplateColumns: `repeat(${Math.min(settings.columns || 3, 4)}, 1fr)` }}
-              >
-                {previewNames.map((name, i) => (
-                  <div 
-                    key={i}
-                    className="preview-slot"
-                    style={{
-                      background: settings.slotBg || 'rgba(30, 41, 59, 0.8)',
-                      border: `2px solid ${settings.slotBorder || 'rgba(255,255,255,0.2)'}`,
-                      color: settings.slotText || '#ffffff',
-                      boxShadow: `0 4px 12px ${settings.spinShadowColor || '#000000'}40`,
-                    }}
+      <div className="glass-card" style={{ marginTop: 24 }}>
+        <h2 style={{ marginBottom: 20 }}>Tampilan Layar Undian</h2>
+        <div className="display-grid">
+          <div>
+            <section className="settings-section">
+              <h3 className="settings-section-title"><Monitor size={18} /> Ukuran Layar</h3>
+              <div className="preset-grid">
+                <button type="button" className={`preset-btn ${!custom ? 'active' : ''}`} onClick={() => update({ screenMode: 'auto' })}>
+                  <PresetShape width={16} height={10} />
+                  <span><span className="preset-label">Otomatis</span><span className="preset-size">Ikuti layar</span></span>
+                </button>
+                {SCREEN_PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    className={`preset-btn ${custom && settings.screenWidth === p.width && settings.screenHeight === p.height ? 'active' : ''}`}
+                    onClick={() => update({ screenMode: 'custom', screenWidth: p.width, screenHeight: p.height })}
                   >
-                    {name}
-                  </div>
+                    <PresetShape width={p.width} height={p.height} />
+                    <span><span className="preset-label">{p.label}</span><span className="preset-size">{p.width} × {p.height}</span></span>
+                  </button>
                 ))}
               </div>
 
-              {/* Button */}
-              <div className="preview-btn-area">
-                <div 
-                  className="preview-btn"
-                  style={{ backgroundColor: settings.btnColor || '#10b981' }}
-                >
-                  MULAI ACAK
+              <div className="size-inputs">
+                <div>
+                  <label className="form-label" htmlFor="screenWidth">Lebar (piksel)</label>
+                  <input id="screenWidth" type="number" name="screenWidth" value={settings.screenWidth} onChange={handleSize} min={MIN_SCREEN} max={MAX_SCREEN} className="form-input" />
+                </div>
+                <span>×</span>
+                <div>
+                  <label className="form-label" htmlFor="screenHeight">Tinggi (piksel)</label>
+                  <input id="screenHeight" type="number" name="screenHeight" value={settings.screenHeight} onChange={handleSize} min={MIN_SCREEN} max={MAX_SCREEN} className="form-input" />
                 </div>
               </div>
+              {custom && !sizeValid && (
+                <small className="settings-hint" style={{ color: 'var(--danger)' }}>Isi angka bulat {MIN_SCREEN} sampai {MAX_SCREEN}.</small>
+              )}
+
+              {custom ? (
+                <div style={{ marginTop: 14 }}>
+                  <span className="form-label">Penempatan di monitor</span>
+                  <Segmented
+                    value={settings.screenFit}
+                    onChange={(screenFit) => update({ screenFit })}
+                    options={[{ value: 'fit', label: 'Skala otomatis' }, { value: 'native', label: 'Piksel asli 1:1' }]}
+                  />
+                  <small className="settings-hint">
+                    {settings.screenFit === 'native'
+                      ? 'Ditampilkan sesuai jumlah piksel, mulai dari pojok kiri atas. Untuk videotron yang mengambil sebagian area monitor. Tekan F11 di halaman undian.'
+                      : 'Diperbesar atau diperkecil sampai pas di monitor, rasionya tetap.'}
+                  </small>
+                </div>
+              ) : (
+                <small className="settings-hint">Tampilan mengikuti ukuran monitor, proyektor, atau HP yang membuka halaman undian.</small>
+              )}
+            </section>
+
+            <section className="settings-section">
+              <h3 className="settings-section-title"><ImageIcon size={18} /> Background</h3>
+              <UploadBox
+                accept="image/*,video/*"
+                busy={busy === 'backgroundUrl'}
+                title={settings.backgroundUrl ? 'Ganti background' : 'Upload background'}
+                hint={`Klik atau seret file ke sini. Gambar maks. ${MAX_IMAGE / MB} MB, video maks. ${MAX_VIDEO / MB} MB.`}
+                onFile={(file) => handleUpload('backgroundUrl', file)}
+              />
+              {settings.backgroundUrl && (
+                <button type="button" className="btn btn-danger btn-sm" style={{ width: '100%', marginTop: 10 }} onClick={() => update({ backgroundUrl: '' })}>
+                  <Trash2 size={15} /> Pakai background bawaan
+                </button>
+              )}
+              <div style={{ marginTop: 16 }}>
+                <span className="form-label">Cara mengisi layar</span>
+                <Segmented value={settings.backgroundFit} onChange={(backgroundFit) => update({ backgroundFit })} options={FIT_OPTIONS} />
+                <small className="settings-hint">{FIT_HINTS[settings.backgroundFit]}</small>
+              </div>
+              {settings.backgroundFit !== 'fill' && (
+                <div style={{ marginTop: 16 }}>
+                  <span className="form-label">Posisi</span>
+                  <Segmented value={settings.backgroundPosition} onChange={(backgroundPosition) => update({ backgroundPosition })} options={POSITION_OPTIONS} />
+                </div>
+              )}
+              <div className="settings-two" style={{ marginTop: 16 }}>
+                <div>
+                  <label className="form-label" htmlFor="overlayOpacity">Gelapkan</label>
+                  <div className="range-row">
+                    <input id="overlayOpacity" type="range" name="overlayOpacity" value={settings.overlayOpacity} onChange={handleChange} min="0" max="0.9" step="0.05" />
+                    <span>{Math.round(settings.overlayOpacity * 100)}%</span>
+                  </div>
+                </div>
+                <div>
+                  <label className="form-label" htmlFor="backgroundBlur">Buramkan</label>
+                  <div className="range-row">
+                    <input id="backgroundBlur" type="range" name="backgroundBlur" value={settings.backgroundBlur} onChange={handleChange} min="0" max="20" step="1" />
+                    <span>{settings.backgroundBlur}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h3 className="settings-section-title"><BadgeCheck size={18} /> Logo</h3>
+              <UploadBox
+                accept="image/*"
+                busy={busy === 'logoUrl'}
+                title={settings.logoUrl && settings.logoUrl !== 'none' ? 'Ganti logo' : 'Upload logo'}
+                hint="PNG transparan paling bagus hasilnya."
+                onFile={(file) => handleUpload('logoUrl', file)}
+              />
+              <div className="settings-two" style={{ marginTop: 10 }}>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={settings.logoUrl === ''} style={{ opacity: settings.logoUrl === '' ? 0.5 : 1 }} onClick={() => update({ logoUrl: '' })}>Logo bawaan</button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={settings.logoUrl === 'none'} style={{ opacity: settings.logoUrl === 'none' ? 0.5 : 1 }} onClick={() => update({ logoUrl: 'none' })}>Tanpa logo</button>
+              </div>
+            </section>
+
+            <section className="settings-section">
+              <h3 className="settings-section-title"><LayoutGrid size={18} /> Kolom Pemenang</h3>
+              <Segmented
+                value={settings.gridColumns}
+                onChange={(gridColumns) => update({ gridColumns })}
+                options={[{ value: 0, label: 'Otomatis' }, ...[1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: String(n) }))]}
+              />
+              <small className="settings-hint">Otomatis memilih jumlah kolom yang membuat nama tampil paling besar di ukuran layar ini.</small>
+            </section>
+
+            <section className="settings-section">
+              <h3 className="settings-section-title"><Palette size={18} /> Warna</h3>
+              <div className="settings-two">
+                {COLOR_FIELDS.map(([name, label, fallback]) => (
+                  <ColorInput key={name} name={name} label={label} value={settings[name] ?? fallback} fallback={fallback} onChange={handleChange} />
+                ))}
+              </div>
+            </section>
+          </div>
+
+          <div className="display-preview">
+            <h3 className="settings-section-title" style={{ margin: 0 }}><Eye size={18} /> Live Preview</h3>
+            <StagePreview settings={previewSettings} prizes={prizes} participants={participants} />
+            <div className="save-bar">
+              <span className={`save-bar-status ${dirty ? 'dirty' : ''}`}>{dirty ? 'Ada perubahan yang belum disimpan' : 'Semua perubahan tersimpan'}</span>
+              <button type="button" className="btn btn-primary" onClick={handleSave} disabled={Boolean(busy)}>
+                <Save size={18} /> Simpan Pengaturan
+              </button>
             </div>
           </div>
         </div>

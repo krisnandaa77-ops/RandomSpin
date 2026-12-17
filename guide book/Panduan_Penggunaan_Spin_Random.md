@@ -35,9 +35,15 @@ Halaman admin dapat diakses melalui rute `/admin`. Halaman ini dilindungi oleh k
 
 ### C. Pengaturan (Settings)
 1. Buka menu **Pengaturan**.
-2. **Kustomisasi Tampilan:** Anda dapat mengubah warna latar belakang, warna teks, gambar background (mendukung format gambar dan video seperti MP4), serta warna tombol.
-3. **Aturan Undian:** Terdapat opsi *Allow Duplicate Winners*. Jika diaktifkan, satu peserta bisa memenangkan lebih dari satu hadiah yang berbeda.
-4. Jangan lupa klik **Simpan Pengaturan**.
+2. **Ukuran Layar:** Pilih *Otomatis* agar tampilan mengikuti layar yang membuka halaman undian, pilih salah satu ukuran siap pakai, atau isi sendiri lebar dan tinggi layar dalam piksel (misalnya 1920 × 480 untuk banner LED).
+   - **Skala otomatis:** tampilan diperbesar atau diperkecil sampai pas di monitor, rasionya tetap.
+   - **Piksel asli 1:1:** tampilan mulai dari pojok kiri atas sesuai jumlah piksel. Gunakan ini bila videotron hanya mengambil sebagian area monitor.
+3. **Background dan Logo:** Upload gambar (maksimal 25 MB) atau video (maksimal 200 MB) sebagai background, atur cara mengisi layar, posisi, tingkat gelap, dan tingkat buram. Logo bisa diganti atau disembunyikan.
+4. **Kolom Pemenang dan Warna:** Biarkan kolom di *Otomatis* agar nama tampil sebesar mungkin.
+5. **Live Preview:** Menampilkan layar undian yang sebenarnya. Coba beberapa jumlah pemenang untuk memastikan semuanya terbaca sebelum acara.
+6. File background dan logo tersimpan di browser yang dipakai untuk upload. Bila acara memakai komputer lain, upload ulang di komputer tersebut.
+7. **Aturan Undian:** Terdapat opsi *Allow Duplicate Winners*. Jika diaktifkan, satu peserta bisa memenangkan lebih dari satu hadiah yang berbeda.
+8. Jangan lupa klik **Simpan Pengaturan**.
 
 ---
 

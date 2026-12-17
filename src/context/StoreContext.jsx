@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { normalizeSettings } from '../config/settings';
 
 const StoreContext = createContext();
 
@@ -6,15 +7,17 @@ export const useStore = () => {
   return useContext(StoreContext);
 };
 
-// Hook for localStorage
-function useLocalStorage(key, initialValue) {
+const identity = (value) => value;
+
+// Hook for localStorage. `normalize` runs on everything read back from storage.
+function useLocalStorage(key, initialValue, normalize = identity) {
   const [value, setValue] = useState(() => {
     try {
       const item = window.localStorage.getItem(key);
-      return item ? JSON.parse(item) : initialValue;
+      return normalize(item ? JSON.parse(item) : initialValue);
     } catch (error) {
       console.error(error);
-      return initialValue;
+      return normalize(initialValue);
     }
   });
 
@@ -30,7 +33,7 @@ function useLocalStorage(key, initialValue) {
     const handleStorageChange = (e) => {
       if (e.key === key && e.newValue !== null) {
         try {
-          setValue(JSON.parse(e.newValue));
+          setValue(normalize(JSON.parse(e.newValue)));
         } catch (error) {
           console.error(error);
         }
@@ -38,7 +41,7 @@ function useLocalStorage(key, initialValue) {
     };
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
-  }, [key]);
+  }, [key, normalize]);
 
   return [value, setValue];
 }
@@ -47,35 +50,7 @@ export const StoreProvider = ({ children }) => {
   const [participants, setParticipants] = useLocalStorage('spin_participants', []);
   const [prizes, setPrizes] = useLocalStorage('spin_prizes', []);
   const [winners, setWinners] = useLocalStorage('spin_winners', []);
-  const [settings, setSettings] = useLocalStorage('spin_settings', {
-    activeSession: 'Sesi 1',
-    spinDuration: 5,
-    columns: 1,
-    backgroundUrl: '',
-    screenMode: 'landscape', // 'landscape' | 'portrait' (768x1024 videotron)
-    title: 'UNDIAN DOORPRIZE',
-    titleColor: '#ffffff',
-    slotBg: 'rgba(30, 41, 59, 0.8)',
-    slotBorder: 'rgba(255, 255, 255, 0.2)',
-    slotText: '#ffffff',
-    btnColor: '#10b981',
-    overlayOpacity: 0.4,
-    allowDuplicate: false,
-    prizeTextColor: '#ffffff',
-    spinShadowColor: '#000000',
-  });
-
-  // One-time migration: earlier versions defaulted title/prize text to amber (#fbbf24).
-  // Admins who never touched those color pickers should now see the new white default.
-  useEffect(() => {
-    setSettings(prev => {
-      const patch = {};
-      if (prev.titleColor === '#fbbf24') patch.titleColor = '#ffffff';
-      if (prev.prizeTextColor === '#fbbf24') patch.prizeTextColor = '#ffffff';
-      return Object.keys(patch).length ? { ...prev, ...patch } : prev;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [settings, setSettings] = useLocalStorage('spin_settings', null, normalizeSettings);
 
   const value = {
     participants, setParticipants,
